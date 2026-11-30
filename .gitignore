@@ -1,0 +1,19 @@
+# Built artifacts: this repository ships source only. Releases publish
+# checksums, never binaries in the tree.
+bf16wind
+*.o
+*.a
+*.dylib
+*.so
+*.dll
+
+# Model weights are never distributed here. See NOTICE.
+*.safetensors
+*.gguf
+*.bin
+*.pt
+*.pth
+*.ckpt
+
+.DS_Store
+__pycache__/

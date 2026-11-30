@@ -1,0 +1,43 @@
+Exact Arithmetic Kernels for Neural Network Weights
+Copyright 2026 TheCosmicPattern (https://github.com/TheCosmicPattern)
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Defensive Public Prior-Art Disclosure (Anti-Monopolization Notice):
+All algorithms, identities, encodings and verification routines in this
+repository are published openly as permanent public prior art (including for
+the purposes of 35 U.S.C. § 102, EPC Article 54, and international
+equivalents), so that anyone across science, mathematics, hardware and
+software may freely implement, adapt and build upon them without restriction
+or third-party patent monopolization. This covers in particular:
+
+  - relative-exponent row winding and headerless gap-space repacking for
+    lossless bfloat16 storage with O(1) row access;
+  - multi-stage carry-save exact integer dot products with sticky tail
+    accumulation and certified-rounding early exit;
+  - zero-overhead GF(16) cubic single-error-correcting / double-error-detecting
+    codes carried inside unused floating-point exponent slots, with a
+    partner-CRC8 tamper check;
+  - order-carrying rotation hash pyramids over Mersenne widths for divide-free
+    and multiply-free shard tamper localization;
+  - two-stage mean-centered Cauchy-Schwarz output-vocabulary prescreening with
+    certified-exact argmax;
+  - parity-folded rotary position indexing with a cross-octave chirality
+    cocycle, and log-sum-exp reverse-Bayes attention-head ownership.
+
+Under Section 3 of the Apache License 2.0, any patent license granted
+hereunder terminates automatically for any entity that initiates patent
+litigation alleging that this Work infringes a patent.
+
+Third-party model weights:
+This repository contains NO model weights. The measurements reported here were
+taken against publicly distributed checkpoints obtained separately, each under
+its own licence and each excluded from version control (see .gitignore):
+
+  - SmolLM2-135M-Instruct and SmolLM2-1.7B-Instruct (HuggingFaceTB)
+  - Qwen3-0.6B (4-bit) (Qwen / Alibaba Cloud)
+  - DeepSeek-V2-Lite-Chat (4-bit) (DeepSeek)
+
+No weight data, derived weight data, or model output is redistributed here.
+Reproducing the reported measurements requires downloading those checkpoints
+from their own publishers under their own terms.

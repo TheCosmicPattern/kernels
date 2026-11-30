@@ -1,0 +1,125 @@
+# kernels — exact arithmetic for neural network weights
+
+> **Status: draft working form.** Published while the work is in progress, in
+> the register of a live research repository rather than a finished paper.
+> What is claimed and what is open is in
+> [`OPEN_STATEMENTS.md`](OPEN_STATEMENTS.md), with the footing word in every
+> statement line. The known defects are recorded by the author in
+> [`ERRATA.md`](ERRATA.md), kept there after they are fixed rather than
+> deleted. To report one that is not there, see
+> [`OUTSIDE_REPORTS.md`](OUTSIDE_REPORTS.md) — an objection does not have to
+> arrive as a pull request. Nothing here claims to be finished publication.
+
+Five single-header C99 files. Each one compiles **alone**, in an empty directory,
+under `-std=c99 -O3 -Wall -Wextra -Werror`, with nothing else present. Drop one
+into your project and it works.
+
+No dependencies. No build system required. No model weights distributed.
+
+```bash
+make verify        # build the CLI and run every header's own checks
+make standalone    # prove each header compiles alone in an empty directory
+```
+
+---
+
+## What each one does, and what it is measured against
+
+| header | what it does | measured |
+| :--- | :--- | :--- |
+| [`bf16_wind13.h`](include/bf16_wind13.h) | lossless `bfloat16` row storage by relative-exponent winding, with `O(1)` row access | **`13.01` bits/weight**, `0` outliers, `0` bit errors, `937 B` row stride, `1156 MB/s` pack+unpack — against `zlib -9` at `12.80` and `lzma` at `11.98`, both of which lose random access |
+| [`exact_dot_f40.h`](include/exact_dot_f40.h) | multi-stage carry-save integer dot product with a sticky tail and certified-rounding early exit | **`0.0` drift across all `24` column permutations** (FP32 MAC drifts up to `2.0`); exact `2^-41` recovery under catastrophic cancellation; exact across `200` octaves including the `bfloat16` subnormal `2^-133` |
+| [`bf16_secded_inplace.h`](include/bf16_secded_inplace.h) | single-error-correcting, double-error-detecting code carried **inside the unused exponent slots** | **`0` extra storage bytes**; `560/560` weight-3 burst separation; `10000/10000` 1-bit repairs; `10000/10000` 2-bit detections with **`0` silent miscorrections** |
+| [`mersenne_tess.h`](include/mersenne_tess.h) | locate which bytes of a large shard changed, divide-free and multiply-free | exact `F(a‖b) = rotl(F(a), \|b\|) ⊕ F(b)` across a `294,912`-byte split; `103` comparisons to a 23-byte bracket on a `10 MB` shard, against `15,547` for a flat scan |
+| [`epoch_stream.h`](include/epoch_stream.h) | framing and resynchronisation for a byte stream, with `O(1)` 2-byte seek | **`1.000×`** — bijective, so framing costs nothing; `15/15` frame slips detected |
+
+Every number above is printed by `make verify` on your machine. If one does not
+reproduce, that is the bug report this repository most wants.
+
+**Nothing here is cryptographic.** The error-correcting code and the shard
+localizer detect *random* corruption — bit rot, a bad DMA, a truncated
+download — and will catch a careless edit. They have no key, and anyone who can
+write to a file can recompute them. For integrity against an adversary, use a
+keyed MAC. See [`SECURITY.md`](SECURITY.md).
+
+---
+
+## What broke on the way here
+
+Three results that did not work are published alongside the five that did, in
+[`docs/POSTMORTEM.md`](docs/POSTMORTEM.md). They are not a disclaimer; they are
+the reason the numbers above are believable.
+
+The sharpest one: `bfloat16` has a 7-bit mantissa, and the `[7,4,3]` Hamming code
+tiles all 128 7-bit patterns into 16 radius-1 spheres. Snapping each mantissa to
+its nearest codeword looks like free 4-bit compression with built-in error
+structure. **Run on a real 30-layer transformer it destroyed the model** —
+perplexity `188.54 → 2,254.94`, and `16,051.88` on normalization weights.
+
+The reason is exact and it is the design rule for everything in this repository:
+an unordered code metric is blind to positional bit significance. Flipping bit 0
+of a mantissa moves a weight by `1/128 ≈ 0.78%`. Flipping bit 6 moves it by
+`64/128 = 50%`. **Both are Hamming distance 1.** So a radius-1 "correction" will
+cheerfully throw away half a weight's magnitude to save one bit of parity. And in
+the model measured, `576/576` RMSNorm weights sit directly on the `0x7F → 0x80`
+carry boundary, which is the worst possible place for an unordered move.
+
+Hence the rule: **order-preserving structures for magnitudes; finite-field parity
+only for framing, error isolation and bit-selective indexing.** Relative-exponent
+winding and carry-save accumulation are on the magnitude side. `GF(16)` cubics,
+`[8,4,4]` framing and Mersenne rotation are on the parity side. Nothing crosses.
+
+The other two refutations: single-stage Cauchy–Schwarz output-vocabulary pruning
+removed `0.0%` of rows (the repair was a two-stage mean-centered cascade), and
+blind layer-norm pairing reaches `28/30` layers, not `30/30` — two interior
+layers are genuinely ambiguous without metadata.
+
+---
+
+## Measurement conditions
+
+Measured against publicly distributed checkpoints, obtained separately under
+their own licences and **not redistributed here**: `SmolLM2-135M-Instruct` and
+`SmolLM2-1.7B-Instruct` (HuggingFaceTB), `Qwen3-0.6B` 4-bit (Qwen / Alibaba
+Cloud), `DeepSeek-V2-Lite-Chat` 4-bit (DeepSeek). Hardware: Apple M3, single
+core. See [`NOTICE`](NOTICE).
+
+`make verify` falls back to synthetic data when no checkpoint is present, and
+says so in its first line, so the suite is runnable with nothing downloaded.
+
+---
+
+## Related, and not claimed here
+
+Two further results are real and measured but **are not in this repository**,
+because they are not yet extractable as standalone code, and an unrunnable claim
+has no place in a repository whose whole premise is that you can run everything:
+
+- a two-stage mean-centered exact Cauchy–Schwarz prescreen for the output
+  vocabulary projection — `51.26%` mean multiply-accumulate skip with
+  **certified-exact** argmax;
+- an interval-certified GEMV skipping `63.0%` of tiers with exact argmax.
+
+Both are described in the write-up with their conditions. When they can be shipped
+as single files that compile and run alone, they will be, and not before.
+
+---
+
+## Upstream
+
+[`docs/RFC_ROW_MMAP.md`](docs/RFC_ROW_MMAP.md) proposes the row-mmap format as a
+**companion** to `safetensors` — no change to the core specification. A
+spec-change request gets refused on sight; a companion format gets read.
+
+---
+
+## Citation, licence, AI use
+
+[Apache-2.0](LICENSE) with the Section 3 patent grant; the algorithms are
+published as public prior art — see [`NOTICE`](NOTICE).
+Citation metadata: [`CITATION.cff`](CITATION.cff).
+One author, solely responsible for the content; named on approved print editions of the papers and not in this repository.
+AI tools were used as assistive technology under written constraints that are
+part of this repository: [`AI_USE.md`](AI_USE.md).
+Contributing, and what this repository claims so you know what to attack:
+[`CONTRIBUTING.md`](CONTRIBUTING.md).

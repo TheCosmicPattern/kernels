@@ -1,0 +1,40 @@
+name: Verify
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the CLI and run every header's checks
+        run: make verify
+      - name: Prove each header compiles alone in an empty directory
+        run: make standalone
+
+  no-binaries:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Reject tracked weights and compiled artifacts
+        run: |
+          set -e
+          bad=$(git ls-files \
+            | grep -E '\.(safetensors|gguf|bin|pt|pth|ckpt|dylib|so|dll|a|o)$' \
+            || true)
+          if [ -n "$bad" ]; then
+            echo "These must not be tracked (see NOTICE and CONTRIBUTING.md):"
+            echo "$bad"
+            exit 1
+          fi
+          echo "clean: source only"
