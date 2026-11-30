@@ -15,13 +15,11 @@ how the prose was drafted.
 
 ## The method is on disk, dated, and prescriptive
 
-Not a justification — it is unusual, and you can check it. The tooling did not
-supply the method; the method was written first, independently of any output, and
-the release gates enforce it.
+Not a justification — it is unusual, and you can check it.
 
 Worth keeping near the shipped text — not as justification, but because it is
-unusual and checkable. The tooling did not supply the method. The method was
-written first, independently of any output, and the gates enforce it:
+unusual and checkable. The method is not the tooling's. It was written first,
+independently of any output, and the release gates fail when it is not met:
 
 | what the method is | where it is written |
 | :--- | :--- |

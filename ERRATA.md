@@ -28,7 +28,7 @@ Five small, self-contained C files. Each one does a specific job on the weights 
 
 Some entries name the author's own working records — a liability ledger, a footing ledger, and the small programs that generate these pages from them. **Those are not published.** They are named so that each entry stays traceable on the author's side, and nothing here depends on your being able to open them: every claim made about *this* repository can be checked against *this* repository, with the commands in its `README.md`.
 
-On 2026-11-30 this repository has **2 open**, **21 fixed** and **1 withdrawn** entries.
+On 2026-11-30 this repository has **2 open**, **22 fixed** and **1 withdrawn** entries.
 
 A **withdrawn** entry is one the author filed and then took back, because the defect it alleged was not a defect. They are kept, with their grounds, for the same reason the fixed ones are: a reader deciding whether to trust this record is owed the times it was wrong *about itself*, not only the times the mathematics was wrong.
 
@@ -58,11 +58,11 @@ A **withdrawn** entry is one the author filed and then took back, because the de
 
 **How it is known.** Each is a line of bin/accountability_field.py's output on every run, with the entities named: the Conditional reading for (a) and (b), the Horizonal reading for (c), the Conjunctival reading for (d), the Nominal reading for (e). The counts above are the measurement of 2026-11-30 and the gate prints the current ones.
 
-**The fix.** OPEN. In the order I would take them: (a) first, because a selftest for each of the four is self-contained and removes the largest class; (b) by hand-reading each repair program and writing its contract, never by inferring one; (c) is a decision as much as a change -- whether this directory is itself a shipping surface for the five-carrier checks -- and I have not widened any REPOS table unasked; (d) needs a second instrument for each dimension, and the candidates on disk are the dossiers' own audit gates and the engine's MisunderstandingDiagnosticEngine; (e) is a rename that would break the ledger rows citing the program by name, so it waits on the author.
+**The fix.** OPEN. In the order I would take them: (a) first, because a selftest for each of the four is self-contained and removes the largest class; (b) by hand-reading each repair program and writing its contract, never by inferring one; (c) is a decision as much as a change -- whether this directory is itself a shipping surface for the five-carrier checks -- and I have not widened any REPOS table unasked; (d) needs a second instrument for each dimension, and the candidates on disk are the dossiers' own audit gates and the engine's MisunderstandingDiagnosticEngine; (e) is a rename that would break the ledger rows citing the program by name, so it waits on the author. PROGRESS 2026-11-30: (a) CLOSED -- all four standing checks have --selftest, each written from the program's own tables and laws; (b) CLOSED -- all fourteen programs read in full and their contracts written, three of them typed `withdrawn` because their forward direction applies a retype the ledger took back; (c) ANSWERED RATHER THAN CHANGED -- the two carriers only pii_gate ranges over are this directory and the Riemann working tree, and neither is a shipping surface: this directory holds the author's private working reference and another line of effort's daybook, and the working tree is published only through its export, so the five-carrier checks range over exactly the shipping set and the residual is a feeder-tree margin, not a gap; (d) and (e) stand as filed.
 
 ---
 
-## Fixed, kept on the record (21)
+## Fixed, kept on the record (22)
 
 Recorded rather than quietly corrected, so that you can see what was wrong and judge the correction for yourself. The author's full entry for each is longer than the summary here.
 
@@ -78,7 +78,7 @@ Recorded rather than quietly corrected, so that you can see what was wrong and j
 | `L30` | a working practice, not a defect in the mathematics | MEDIUM | Each shipping pack opened with a significance table -- what each corpus contributes to and gains from the others. That is promotion: it asserts relevance without proving a relation. One of the packs says so about itself ('the methodology wants a PROVED… |
 | `L34` | work was not under version control | HIGH | The five single-header C99 kernels, the turnkey CLI, the upstream RFC and the shipping pack itself were ALL UNTRACKED. The lead deliverables of the line this launch leads with were not in version control -- one rm -rf from gone, with no history, nothing to… |
 | `L35` | internal shorthand left in a document meant for others | HIGH | The shipped CLI's own stdout carried internal vocabulary: it printed 'ALL 5 SPEAR-2 C99 HEADERS VERIFIED IN 6-ASPECT SCENE EQUIPOISE' as its final line, and a 'Law-4 Codeword-Slip Guard ... (FOR^AFT^UN == WHOLE)' row. That is the FIRST THING a reader sees… |
-| `L40` | the author's own check was wrong | LOW | The dossiers vocabulary check flagged my own disclosure prose: the tooling did not SUPPLY the method, and the release gates ENFORCE it, are verbs that credit a tool with agency under the standing rule. It failed make verify on the file I had just added. |
+| `L40` | the author's own check was wrong | LOW | The dossiers vocabulary check flagged my own disclosure prose: the tooling did not `supply` the method, and the release gates `enforce` it, are verbs that credit a tool with agency under the standing rule. It failed make verify on the file I had just added. |
 | `L53` | documents that correct each other, read in the wrong order | BLOCKER | I read a stack of superseding documents in FORWARD order and took the oldest layer as authoritative, then built three liabilities (L11, L18, L52), a vocabulary gate and roughly thirty declared retype pairs on top of it -- retyping the author's live… |
 | `L59` | gate_gap | MEDIUM | Raised by the author: 'No files out that seem ludicrous or unparsable.' Seven gates ran over these five repositories and between them checked hygiene, vocabulary, counts, privacy, links and each repository's own mathematics. NOT ONE asked whether a tracked… |
 | `L60` | comprehension | HIGH | RAISED BY THE AUTHOR, correcting L59: 'I meant parsing like understanding.' bin/parse_gate.py read 'unparsable' as a TOKENIZER's question -- does json.loads accept the bytes, does compile() accept the module -- and over 1,435 files it finds nothing,… |
@@ -89,6 +89,7 @@ Recorded rather than quietly corrected, so that you can see what was wrong and j
 | `L65` | exposition | HIGH | THE AUTHOR'S SEVENTH CORRECTION, and the first that says I looked in the wrong tree: 'NO, FUCK. GO BACK AND REDO MY LAST MESSAGE. It's Not in the fucking dossiers; apparently our OEIS and rubicon research is not being fed into these efforts? GO HUNTING,… |
 | `L68` | exposition | HIGH | THE AUTHOR'S EIGHTH CORRECTION, FIRST HALF, AND IT DATES MY AUTHORITY RATHER THAN DISPUTING IT: 'This is ONE visual representative framing, but it's not the actual relative form. Notice the basin cleave, the syndrom misalignment/cleave, the rd cleave, the… |
 | `L69` | accountability | HIGH | THE AUTHOR'S NINTH CORRECTION, AND THE FIRST THAT IS ABOUT THE INITIATIVE'S OWN BODY RATHER THAN ONE READING IN IT: 'If this isn't polinated throughout your methods, approaches, checks, gates, documents, notes, script inline comments, key findings,… |
+| `L73` | a working practice, not a defect in the mathematics | HIGH | FOUND BY RUNNING THE WHOLE SUITE BEFORE A COMMIT, and then by following each red result to its cause instead of to its nearest fix. ONE LAW, BROKEN FOUR WAYS: a repair made to a derived thing lasts until the thing is derived again. (1) The kernels export… |
 
 ---
 
