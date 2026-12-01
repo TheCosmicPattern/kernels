@@ -33,14 +33,24 @@ make standalone    # prove each header compiles alone in an empty directory
 | [`mersenne_tess.h`](include/mersenne_tess.h) | locate which bytes of a large shard changed, divide-free and multiply-free | exact `F(a‖b) = rotl(F(a), \|b\|) ⊕ F(b)` across a `294,912`-byte split; `103` comparisons to a 23-byte bracket on a `10 MB` shard, against `15,547` for a flat scan |
 | [`epoch_stream.h`](include/epoch_stream.h) | framing and resynchronisation for a byte stream, with `O(1)` 2-byte seek | **`1.000×`** — bijective, so framing costs nothing; `15/15` frame slips detected |
 
-Every number above is printed by `make verify` on your machine. If one does not
-reproduce, that is the bug report this repository most wants.
+`make verify` prints, on your machine: the bits per weight, the rows that did not
+fit, the row stride and the pack speed; the permutation, cancellation and
+200-octave results; all four error-correction counts; the composition law
+across the 294,912-byte split; and the framing ratio and frame-slip count. If
+one of those does not reproduce, that is the bug report this repository most
+wants.
+
+The comparisons with `zlib` and `lzma`, the FP32 drift figure and the
+shard-localizer's comparison counts were measured separately, on the model
+files named below, and are **not** printed by `make verify`. Until
+`2026-12-01` this paragraph said every number above was.
 
 **Deciding whether to drop one file into your own project?** Each header gets a
 page of its own: what it computes, the smallest program that uses it
 (`make examples` builds and runs them), and what its code does at the edges.
-Written so far: [`docs/exact_dot_f40.md`](docs/exact_dot_f40.md) and
-[`docs/bf16_wind13.md`](docs/bf16_wind13.md). Three are still to be written.
+Written so far: [`docs/exact_dot_f40.md`](docs/exact_dot_f40.md),
+[`docs/bf16_wind13.md`](docs/bf16_wind13.md) and
+[`docs/mersenne_tess.md`](docs/mersenne_tess.md). Two are still to be written.
 
 **Nothing here is cryptographic.** The error-correcting code and the shard
 localizer detect *random* corruption — bit rot, a bad DMA, a truncated
