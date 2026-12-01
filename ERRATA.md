@@ -28,7 +28,7 @@ Five small, self-contained C files. Each one does a specific job on the weights 
 
 Some entries name the author's own working records — a liability ledger, a footing ledger, and the small programs that generate these pages from them. **Those are not published.** They are named so that each entry stays traceable on the author's side, and nothing here depends on your being able to open them: every claim made about *this* repository can be checked against *this* repository, with the commands in its `README.md`.
 
-On 2026-12-01 this repository has **4 open**, **24 fixed** and **1 withdrawn** entries.
+On 2026-12-01 this repository has **4 open**, **25 fixed** and **1 withdrawn** entries.
 
 A **withdrawn** entry is one the author filed and then took back, because the defect it alleged was not a defect. They are kept, with their grounds, for the same reason the fixed ones are: a reader deciding whether to trust this record is owed the times it was wrong *about itself*, not only the times the mathematics was wrong.
 
@@ -84,11 +84,11 @@ A **withdrawn** entry is one the author filed and then took back, because the de
 
 **The fix.** DONE: 13_MECHANISMS.tsv holds one row per receiving mechanism, with whether its rule was read; bin/route_units.py resolves every venue cell to those rows, checks each payload among the tracked files of the tree that ships, keeps what it cannot match, and counts the trees and forks the routes require; 14_ROUTES.md carries the result and what it changes; launch rows 2.9, 3.2 and 6.6 are amended in place with the date. OPEN, MINE: a TeX source for each unit whose route is the preprint server and whose source is Markdown; a tree for the notes; the payload each remaining mechanism takes, in the order of section 4 of that document. THE AUTHOR'S: every final act, since each is an account, an identity, an endorsement or a post; and whether a name and an email may be written into another project's contributor file. SAID BY THE AUTHOR ON 2026-12-01: the trees are not ideal for the roles the routes describe, and I had described those roles without trying to make the trees fit them. STARTED THAT DAY, WITH THE TREE THAT HAS THE MOST ROUTES: the kernels venue cells themselves say stb-style, which is one repository in which each header is its own landing, so the tree is not split; each header is owed a page for the reader its routes send, with the smallest program that uses it and what its code does at its edges, read from the code. The first is built for the exact dot product, the header three of its routes point at: the header was read whole, its example was compiled under the tree's own flags and run, and its page states five things the front door did not, among them that a row longer than 1536 columns is shortened without an error. make examples builds and runs it, in CI as well. These files are kept under payload/kernels/ in this directory at the paths they ship at, because the research tree is read here and not written. NOT
 
-**Where it stands now.** DONE: the other four headers; a manifest and a root of its own for the linter; a paper file for the second software journal route; TeX for fourteen preprint routes, which cannot be built or compiled on this machine, where neither the converter nor the TeX engine is installed.
+**Where it stands now.** DONE: the other four headers; a manifest and a root of its own for the linter; a paper file for the second software journal route; TeX for fourteen preprint routes, which cannot be built or compiled on this machine, where neither the converter nor the TeX engine is installed. 2026-12-01, LATER THE SAME DAY: the author's instruction was to manage what is owed so that it is actioned and not stated, to fix what is found broken and not leave it, and to keep to the prize, which is true and valuable things pushed. 15_OWED.tsv and bin/owed.py are that: each piece of owed work is a row with the command that says whether it is done, and nothing is marked done by hand. The second header page is built the same way as the first. The front page's speed for the winding header is now what the verifier printed that day, with the earlier figure kept and labelled; the RFC loses this directory's unit code from its title and says that its package is proposed and not built.
 
 ---
 
-## Fixed, kept on the record (24)
+## Fixed, kept on the record (25)
 
 Recorded rather than quietly corrected, so that you can see what was wrong and judge the correction for yourself. The author's full entry for each is longer than the summary here.
 
@@ -118,6 +118,7 @@ Recorded rather than quietly corrected, so that you can see what was wrong and j
 | `L73` | a working practice, not a defect in the mathematics | HIGH | FOUND BY RUNNING THE WHOLE SUITE BEFORE A COMMIT, and then by following each red result to its cause instead of to its nearest fix. ONE LAW, BROKEN FOUR WAYS: a repair made to a derived thing lasts until the thing is derived again. (1) The kernels export… |
 | `L80` | a claim stronger than the evidence | MEDIUM | THE CITATION FILE DESCRIBES MORE THAN THE TREE HOLDS. Its abstract states a two-stage cascade that skips 51.26 percent of output-vocabulary multiply-accumulates with the argmax exact by certificate, and an ARM64 cast kernel that fits one 128-byte… |
 | `L81` | a working practice, not a defect in the mathematics | HIGH | EVERY EXPORT READ THE WORKING FILES OF ITS SOURCE, SO WHAT SHIPPED CORRESPONDED TO NO COMMIT. An edit another session had not finished, or had not committed, travelled into a tree that ships; and a check that takes a quarter of an hour could be overtaken… |
+| `L82` | a mathematical error | HIGH | A HEADER THAT CALLS ITSELF EXACT ROUNDED ONE ROW THE WRONG WAY AND SAID NOTHING, AND I HAD WRITTEN ITS EDGES DOWN FROM READING WITHOUT RUNNING THEM. The author's question on my first page for it was whether I was assuming function from presence. For three… |
 
 ---
 

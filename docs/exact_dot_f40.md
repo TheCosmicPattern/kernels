@@ -2,7 +2,7 @@
 
 One C99 file. It includes `<stddef.h>` and `<stdint.h>` and nothing else, declares no floating-point variable, and contains no multiplication or division of values: every product is a shift, an addition or a table lookup.
 
-This page is for someone deciding whether to drop that one file into their own project. It says what the header computes, shows the smallest program that uses it, and lists what the code does at its edges. Every limit below was read from the header itself.
+This page is for someone deciding whether to drop that one file into their own project. Everything it says about the header's behaviour is a line printed by [`examples/exact_dot_example.c`](../examples/exact_dot_example.c), which `make examples` builds and runs, and which exits non-zero if any line stops holding.
 
 ## What it computes
 
@@ -27,7 +27,7 @@ or, by hand,
 cc -std=c99 -O2 -Wall -Wextra -Werror -Iinclude -o exact_dot_example examples/exact_dot_example.c && ./exact_dot_example
 ```
 
-[`examples/exact_dot_example.c`](../examples/exact_dot_example.c) adds the three terms `1`, `-1` and `2^-41` in all six orders. It prints:
+It prints:
 
 ```text
 scratch area: 1667072 bytes; longest row: 1536 columns
@@ -37,51 +37,63 @@ order 102   float32 sum  4.547474e-13   exact  4.547474e-13   stages 2
 order 120   float32 sum  0.000000e+00   exact  4.547474e-13   stages 2
 order 201   float32 sum  0.000000e+00   exact  4.547474e-13   stages 2
 order 210   float32 sum  0.000000e+00   exact  4.547474e-13   stages 2
-PASS  the exact result is 2^-41 in every order; float32 is not.
+  ok      three terms, six orders: exact is 2^-41 in all six; float32 is not
+  ok      1537-column row, unchecked call: the last column is dropped and the sum 1.0 comes back as 0
+  ok      1537-column row, checked call: refused as too long, output untouched
+  ok      bfloat16 NaN weight, checked call: refused as non-finite
+  ok      bfloat16 infinity weight, checked call: refused as non-finite
+  ok      float32 infinity and NaN bits are reported non-finite; 1.0 and the smallest subnormal are finite
+nine exponent clusters: status 0, significand 0x8000000001, stages 9
+  ok      nine exponent clusters with a rounding tie: rounds up to 1 + 2^-39, in nine stages
+PASS  every line above holds.
 ```
 
-A `float` accumulator returns zero in four of the six orders. The header returns `2^-41` in all six. The program exits non-zero if that stops being true.
+The first block adds `1`, `-1` and `2^-41` in each of the six orders three terms can take. A `float` accumulator returns zero in four of them; the header returns `2^-41` in all six.
 
 ## Use it
+
+Call the **checked** entry point. It does the same arithmetic as `exact_dot_bf16_f40()` and tells you when it cannot answer.
 
 ```c
 #include "exact_dot_f40.h"
 
 static exact_dot_scratch_t scratch;            /* about 1.6 MB: not on the stack */
 
-exact_f40_t dot(const uint16_t *w_bf16, const uint32_t *x_f32_bits, size_t k,
-                exact_f40_t *x_work /* k entries */) {
-    for (size_t j = 0; j < k; ++j)
+int dot(const uint16_t *w_bf16, const uint32_t *x_f32_bits, size_t k,
+        exact_f40_t *x_work /* k entries */, exact_f40_t *result) {
+    for (size_t j = 0; j < k; ++j) {
+        if (!exact_f32_bits_is_finite(x_f32_bits[j])) return -1;
         x_work[j] = exact_f40_from_f32_bits(x_f32_bits[j]);
-    return exact_dot_bf16_f40(w_bf16, x_work, k, &scratch, NULL);
+    }
+    return exact_dot_bf16_f40_checked(w_bf16, x_work, k, &scratch, result, NULL)
+           == EXACT_DOT_OK ? 0 : -1;
 }
 ```
 
-`exact_f40_to_f64_bits()` gives the result as the bits of a `double`. A 40-bit significand fits in a `double`'s 53, so that conversion loses nothing.
+`exact_f40_to_f64_bits()` gives the result as the bits of a `double`. A 40-bit significand fits in a `double`'s 53, so that conversion loses nothing while the result is in a `double`'s normal range; the function has no overflow or subnormal path.
 
-## What to know before relying on it
+## The edges
 
-Read from the code, not from a specification.
+Each row is a line of the run above.
 
-| | what the header does | what that asks of the caller |
+| | unchecked `exact_dot_bf16_f40()` | checked `exact_dot_bf16_f40_checked()` |
 | :--- | :--- | :--- |
-| **Row length** | A row longer than `EXACT_DOT_MAX_K` (1536) is **silently shortened** to 1536 columns. No error is returned. | Check the length yourself, or split the row. |
-| **Scratch memory** | The caller supplies an `exact_dot_scratch_t` of 1,667,072 bytes. The header allocates nothing. | Keep it static or on the heap, and give each thread its own. |
-| **Special values** | There is no branch for infinity or NaN in either operand. Such a bit pattern is read as an ordinary number with that exponent. | Screen the inputs first. |
-| **Stages** | The exact sum is consumed in stages of 40 bits of input exponent, at most `EXACT_DOT_MAX_STAGES` (8). An integer test ends the loop early once nothing left can change the rounded result; the last argument reports how many stages ran. | If it reports 8, the inputs spanned more exponent range than the loop consumes. |
-| **Converting out** | `exact_f40_to_f64_bits()` assumes the result is in the normal range of a `double`. It has no overflow or subnormal path. | Check the exponent if the result may be extreme. |
-| **Zero** | `+0` and `-0` weights contribute nothing; an all-zero row returns zero with zero stages. | Nothing. |
+| **A row longer than 1536 columns** | shortened to 1536 with nothing to say so: a row whose only non-zero term is column 1537 comes back as 0 | returns `EXACT_DOT_ERR_ROW_TOO_LONG` and leaves the output untouched |
+| **A bfloat16 infinity or NaN among the weights** | read as an ordinary number with that exponent | returns `EXACT_DOT_ERR_NONFINITE` |
+| **A float32 infinity or NaN among the inputs** | `exact_f40_from_f32_bits()` reads it as an ordinary number | the same; test the bits first with `exact_f32_bits_is_finite()` |
+| **Scratch memory** | the caller supplies 1,667,072 bytes; the header allocates nothing | the same. Keep it static or on the heap, one per thread. |
 
-## What is checked
+### One row this header used to get wrong
 
-`make verify` runs this header's suite in [`src/bf16wind.c`](../src/bf16wind.c) (`verify_exact_dot_suite`). It has four parts:
+The sum is consumed in stages, each taking every input bit within 40 binary places of the largest exponent still outstanding. An integer test ends the loop as soon as nothing left can change the rounded result, which for ordinary rows is after one or two stages.
 
-1. the cancellation case above, compared bit for bit with `2^-41`;
-2. a four-term sum in all 24 column orders, each compared bit for bit with the first;
-3. weights spanning 200 binary orders of magnitude, including a bfloat16 subnormal, compared with the exact value `2^-100 + 2^-133`;
-4. a 576-column row under a random column shuffle.
+Until `2026-12-01` the loop also stopped after eight stages whether or not it had finished. A row whose inputs sit in nine separated exponent clusters, with an exact rounding tie at the top, was then rounded **the wrong way, with nothing reporting it**: `1 + 2^-40`, six cancelling pairs, and a final `+2^-400` came back as `1` where the exact sum rounds to `1 + 2^-39`. The last line of the run is that row. The limit is now 1640 stages, which is more than a 16-bit exponent field can require, so the loop always finishes; the checked call would return `EXACT_DOT_ERR_NOT_CLOSED` if it ever did not.
 
-The widest exponent span among those checks is 200. A row that would need all eight stages is not among them.
+Inputs made from `float` values cannot reach nine such clusters by exponent range alone, but nothing in the type stops a caller building them, and the example does.
+
+## What else is checked
+
+`make verify` runs this header's suite in [`src/bf16wind.c`](../src/bf16wind.c) (`verify_exact_dot_suite`): the cancellation case, compared bit for bit with `2^-41`; a four-term sum in all 24 column orders; weights spanning 200 binary orders of magnitude, including a bfloat16 subnormal, compared with the exact value `2^-100 + 2^-133`; and a 576-column row under a random column shuffle.
 
 ## Related work a reader will ask about
 

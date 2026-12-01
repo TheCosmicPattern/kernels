@@ -1,4 +1,4 @@
-# RFC (`B2-SAFETENSORS-MLX`): Companion Zero-Copy Lossless 13-Bit BF16 Row-Mmap Layout (`bf16_wind13`)
+# RFC: Companion Zero-Copy Lossless 13-Bit BF16 Row-Mmap Layout (`bf16_wind13`)
 
 > **Target Ecosystems:** `huggingface/safetensors` (Discussion / Companion Spec) & `ml-explore/mlx` (Custom Packed Dtype / Bandwidth Companion)
 > **Hard Compatibility Rule:** **Zero breaking changes to `.safetensors` core format.** `safetensors` intentionally stays minimal and zero-copy; this RFC proposes a *companion row-mmap layout* (`~18.7%` smaller than raw BF16, `0.0` bit error, $O(1)$ random-access row seek) for weight distribution, LoRA base checkpoints, and CPU/NVMe bandwidth reduction.
@@ -46,5 +46,8 @@ row_bytes(K) = 1 + ceil(13 * K / 8)
 - **`zstd -3` / `gzip -1`:** Cannot perform $O(1)$ random-row `mmap` without full stream/frame decompression.
 
 ## 5. Minimal Integration Path (Zero Core-Spec Disruption)
+
+*Status: proposed, not built. What exists today is the single header and the `bf16wind` program in this repository; the package and the Metal prototype below are the proposal.*
+
 1. **Companion Python/C package (`bf16-wind13`):** Reads any standard `.safetensors` file, converts applicable 2D BF16 tensors to fixed-stride `.bf16w13` rows (passing non-BF16 or `span > 31` tensors through untouched), and exposes `mmap`-backed row slicing.
 2. **Optional MLX Metal prototype:** One 13-bit bit-unpack kernel inside a Metal matmul tile cuts BF16 memory-bandwidth traffic by `18.7%` with zero accuracy loss on Apple Silicon unified memory.

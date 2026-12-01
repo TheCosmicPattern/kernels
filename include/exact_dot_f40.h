@@ -38,7 +38,15 @@ extern "C" {
 #define EXACT_F40_BIAS       1024u
 #define EXACT_F40_EXP_MASK   0xFFFFu
 #define EXACT_DOT_MAX_K      1536u
-#define EXACT_DOT_MAX_STAGES 8u
+/* A stage consumes every input bit within 40 binary places of the largest
+ * exponent still outstanding, so that exponent falls by at least 40 per stage
+ * and a 16-bit exponent field is spent in fewer than 1640 stages. Until
+ * 2026-12-01 this limit was 8. A row whose inputs sat in nine or more
+ * separated exponent clusters, with an exact rounding tie above them, then
+ * returned a result rounded the wrong way and nothing said so; the row is in
+ * examples/exact_dot_example.c. Ordinary rows are unaffected: the certified
+ * early exit still ends them after one or two stages. */
+#define EXACT_DOT_MAX_STAGES 1640u
 
 typedef struct {
     uint64_t m;  /* 40-bit normalized significand [2^39 .. 2^40 - 1], or 0 */
@@ -475,6 +483,8 @@ static inline exact_f40_t exact_dot_bf16_f40(
     exact_dot_scratch_t *S,
     size_t *out_stages
 ) {
+    /* A longer row is SHORTENED here, and this function has no way to say so.
+     * Use exact_dot_bf16_f40_checked() below, which refuses it instead. */
     if (K > EXACT_DOT_MAX_K) K = EXACT_DOT_MAX_K;
     uint64_t max_e = 0u, max_w_exp = 0u, min_w_exp = 255u;
     size_t nz = 0u, nz_w = 0u;
@@ -533,6 +543,46 @@ static inline exact_f40_t exact_dot_bf16_f40(
     }
     if (out_stages) *out_stages = stage;
     return exact_xacc_to_f40(&A);
+}
+
+typedef enum {
+    EXACT_DOT_OK               = 0,
+    EXACT_DOT_ERR_INVALID_ARG  = 1,
+    EXACT_DOT_ERR_ROW_TOO_LONG = 2, /* K > EXACT_DOT_MAX_K: nothing is computed              */
+    EXACT_DOT_ERR_NONFINITE    = 3, /* a bfloat16 infinity or NaN among the weights           */
+    EXACT_DOT_ERR_NOT_CLOSED   = 4  /* the stage limit was reached: the result is uncertified */
+} exact_dot_status_t;
+
+/* 1 iff raw float32 bits are a finite number. exact_f40_from_f32_bits() reads
+ * an infinity or a NaN as an ordinary number, so test the bits first. */
+static inline int exact_f32_bits_is_finite(uint32_t bits) {
+    return ((bits >> 23) & 0xFFu) != 0xFFu;
+}
+
+/* The checked entry point: the same arithmetic as exact_dot_bf16_f40(), and
+ * it refuses what that function accepts in silence. A row longer than
+ * EXACT_DOT_MAX_K is not shortened; a bfloat16 infinity or NaN among the
+ * weights is not read as a number; and a result is returned only when the
+ * staging closed. On any error *out is left untouched. */
+static inline exact_dot_status_t exact_dot_bf16_f40_checked(
+    const uint16_t *W,
+    const exact_f40_t *X,
+    size_t K,
+    exact_dot_scratch_t *S,
+    exact_f40_t *out,
+    size_t *out_stages
+) {
+    if (!W || !X || !S || !out) return EXACT_DOT_ERR_INVALID_ARG;
+    if (K > EXACT_DOT_MAX_K) return EXACT_DOT_ERR_ROW_TOO_LONG;
+    for (size_t j = 0u; j < K; ++j) {
+        if (((W[j] >> 7) & 0xFFu) == 0xFFu) return EXACT_DOT_ERR_NONFINITE;
+    }
+    size_t stages = 0u;
+    exact_f40_t r = exact_dot_bf16_f40(W, X, K, S, &stages);
+    if (out_stages) *out_stages = stages;
+    if (stages >= EXACT_DOT_MAX_STAGES) return EXACT_DOT_ERR_NOT_CLOSED;
+    *out = r;
+    return EXACT_DOT_OK;
 }
 
 #ifdef __cplusplus

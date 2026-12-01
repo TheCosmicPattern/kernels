@@ -1,16 +1,21 @@
 /*
- * exact_dot_example.c -- the smallest program that uses exact_dot_f40.h.
+ * exact_dot_example.c -- the smallest program that uses exact_dot_f40.h, and
+ * the run behind every line of docs/exact_dot_f40.md.
  *
  *   cc -std=c99 -O2 -Wall -Wextra -Werror -Iinclude -o exact_dot_example \
  *      examples/exact_dot_example.c && ./exact_dot_example
  *
- * It takes three terms whose float32 sum depends on the order they are added
- * in -- 1, -1 and 2^-41 -- and shows that the header returns the same exact
- * answer, 2^-41, for all six orders. It exits 0 only if every order agrees
- * with the exact value and at least one float32 order does not.
+ * Part 1 takes three terms whose float32 sum depends on the order they are
+ * added in -- 1, -1 and 2^-41 -- and shows that the header returns the same
+ * exact answer, 2^-41, for all six orders.
  *
- * The header itself uses no floating point and no libc. This example uses
- * both, only to print and to show what float32 does with the same terms.
+ * Part 2 runs the edges. Each line is something the page says, executed:
+ * what the checked entry point refuses, and one row that this header rounded
+ * the wrong way until its stage limit was raised.
+ *
+ * It exits 0 only if every line holds. The header itself uses no floating
+ * point and no libc; this example uses both, to print and to show what
+ * float32 does with the same terms.
  */
 #include <stdio.h>
 #include <string.h>
@@ -19,20 +24,36 @@
 
 /* The scratch area is about 1.6 MB. Keep it off the stack. */
 static exact_dot_scratch_t scratch;
+static uint16_t W[EXACT_DOT_MAX_K + 1];
+static exact_f40_t X[EXACT_DOT_MAX_K + 1];
 
 static uint32_t f32_bits(float v) { uint32_t b; memcpy(&b, &v, sizeof b); return b; }
 static double f64_from_bits(uint64_t b) { double v; memcpy(&v, &b, sizeof v); return v; }
 
+/* The value (-1)^neg * 2^e, written directly in the header's own format. */
+static exact_f40_t pow2(int e, int neg) {
+    exact_f40_t v;
+    v.m = 1ULL << 39;
+    v.xw = (uint64_t)((int)EXACT_F40_BIAS + e) | ((uint64_t)neg << 63);
+    return v;
+}
+
+static int line(int ok, const char *what) {
+    printf("  %s  %s\n", ok ? "ok    " : "BROKEN", what);
+    return ok;
+}
+
 int main(void) {
-    /* Weights are bfloat16 bit patterns: 1.0, -1.0, 1.0. */
-    const uint16_t w[3] = { 0x3F80u, 0xBF80u, 0x3F80u };
-    /* Inputs are float32 values: 1, 1, 2^-41. */
-    const float x[3] = { 1.0f, 1.0f, 4.547473508864641e-13f };
+    int all = 1;
+
+    /* ---- Part 1: the same answer in every order ------------------------ */
+    const uint16_t w[3] = { 0x3F80u, 0xBF80u, 0x3F80u };          /* bfloat16 1, -1, 1 */
+    const float x[3] = { 1.0f, 1.0f, 4.547473508864641e-13f };    /* 1, 1, 2^-41 */
     const float wf[3] = { 1.0f, -1.0f, 1.0f };
     static const int order[6][3] = {
         {0, 1, 2}, {0, 2, 1}, {1, 0, 2}, {1, 2, 0}, {2, 0, 1}, {2, 1, 0}
     };
-    const double want = 4.547473508864641e-13;   /* 2^-41, exactly representable */
+    const double want = 4.547473508864641e-13;                    /* 2^-41 */
     int exact_ok = 1, float_differs = 0;
 
     printf("scratch area: %zu bytes; longest row: %u columns\n",
@@ -54,8 +75,58 @@ int main(void) {
         if (got != want) exact_ok = 0;
         if ((double)naive != want) float_differs = 1;
     }
-    printf("%s\n", exact_ok && float_differs
-           ? "PASS  the exact result is 2^-41 in every order; float32 is not."
-           : "FAIL  see the rows above.");
-    return (exact_ok && float_differs) ? 0 : 1;
+    all &= line(exact_ok && float_differs,
+                "three terms, six orders: exact is 2^-41 in all six; float32 is not");
+
+    /* ---- Part 2: the edges, executed ------------------------------------ */
+    exact_f40_t out = pow2(7, 0);            /* a marker: must survive every refusal */
+    size_t stages = 0;
+
+    /* A row one column longer than the limit, whose only non-zero term is the last. */
+    memset(W, 0, sizeof W);
+    for (size_t j = 0; j <= EXACT_DOT_MAX_K; ++j) X[j] = pow2(0, 0);
+    W[EXACT_DOT_MAX_K] = 0x3F80u;
+    exact_f40_t unchecked = exact_dot_bf16_f40(W, X, EXACT_DOT_MAX_K + 1u, &scratch, NULL);
+    all &= line(unchecked.m == 0u,
+                "1537-column row, unchecked call: the last column is dropped and the sum 1.0 comes back as 0");
+    all &= line(exact_dot_bf16_f40_checked(W, X, EXACT_DOT_MAX_K + 1u, &scratch, &out, NULL)
+                    == EXACT_DOT_ERR_ROW_TOO_LONG && out.m == (1ULL << 39) && (out.xw & 0xFFFFu) == EXACT_F40_BIAS + 7u,
+                "1537-column row, checked call: refused as too long, output untouched");
+
+    /* A bfloat16 NaN among the weights. */
+    W[0] = 0x7FC0u;
+    all &= line(exact_dot_bf16_f40_checked(W, X, 1u, &scratch, &out, NULL) == EXACT_DOT_ERR_NONFINITE,
+                "bfloat16 NaN weight, checked call: refused as non-finite");
+    W[0] = 0x7F80u;
+    all &= line(exact_dot_bf16_f40_checked(W, X, 1u, &scratch, &out, NULL) == EXACT_DOT_ERR_NONFINITE,
+                "bfloat16 infinity weight, checked call: refused as non-finite");
+
+    /* float32 inputs are screened by the caller, with the helper. */
+    all &= line(!exact_f32_bits_is_finite(0x7F800000u) && !exact_f32_bits_is_finite(0x7FC00000u)
+                    && exact_f32_bits_is_finite(f32_bits(1.0f)) && exact_f32_bits_is_finite(0x00000001u),
+                "float32 infinity and NaN bits are reported non-finite; 1.0 and the smallest subnormal are finite");
+
+    /* Nine clusters of exponent. 1 + 2^-40 is an exact rounding tie; six
+     * cancelling pairs follow, each needing a stage of its own; a last
+     * +2^-400 breaks the tie upward. The true result is 1 + 2^-39. With the
+     * old limit of eight stages the last term was never read and the tie
+     * rounded down. */
+    size_t k = 0;
+    X[k] = pow2(0, 0);   W[k++] = 0x3F80u;
+    X[k] = pow2(-40, 0); W[k++] = 0x3F80u;
+    for (int c = 0; c < 6; ++c) {
+        X[k] = pow2(-100 - 41 * c, 0); W[k++] = 0x3F80u;
+        X[k] = pow2(-100 - 41 * c, 0); W[k++] = 0xBF80u;
+    }
+    X[k] = pow2(-400, 0); W[k++] = 0x3F80u;
+    exact_dot_status_t st = exact_dot_bf16_f40_checked(W, X, k, &scratch, &out, &stages);
+    printf("nine exponent clusters: status %d, significand 0x%llx, stages %zu\n",
+           (int)st, (unsigned long long)out.m, stages);
+    all &= line(st == EXACT_DOT_OK && out.m == (1ULL << 39) + 1u
+                    && (out.xw & 0xFFFFu) == EXACT_F40_BIAS && stages == 9u,
+                "nine exponent clusters with a rounding tie: rounds up to 1 + 2^-39, in nine stages");
+
+    printf("%s\n", all ? "PASS  every line above holds."
+                       : "FAIL  a line above is BROKEN.");
+    return all ? 0 : 1;
 }
