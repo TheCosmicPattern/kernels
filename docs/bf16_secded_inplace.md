@@ -1,0 +1,81 @@
+# `bf16_secded_inplace.h` — error correction for bfloat16 weights that adds no bytes, and what it takes instead
+
+One C99 file with `<stddef.h>` and `<stdint.h>` only. It is **not cryptographic**: it corrects and detects accidental bit faults in memory or on disk, and anyone who can write to the weights can recompute it.
+
+Read this first, because the header's name does not say it: **protecting a row changes the weights.** The code is stored in the two lowest mantissa bits of every weight. No byte is added, and those two bits are no longer the weight's own.
+
+Everything this page says about the header's behaviour is a line printed by [`examples/bf16_secded_inplace_example.c`](../examples/bf16_secded_inplace_example.c), which `make examples` builds and runs, and which exits non-zero if any line stops holding.
+
+## What it does
+
+Weights are taken sixteen at a time, in pairs of blocks. For each block a 31-bit code is computed over the upper 14 bits of its sixteen weights — the sign, the whole exponent, and the top five mantissa bits — and written into the two lowest mantissa bits of the **other** block of the pair. Each block's code lives in its partner.
+
+Checking a block against the code its partner holds gives one of four answers: clean; one flipped bit, located and repaired; more than one, flagged and left alone; or the stored code itself is damaged, in which case the block is left alone.
+
+## Try it
+
+```bash
+make examples
+```
+
+or, by hand,
+
+```bash
+cc -std=c99 -O2 -Wall -Wextra -Werror -Iinclude -o bf16_secded_inplace_example examples/bf16_secded_inplace_example.c && ./bf16_secded_inplace_example
+```
+
+It needs no model file. It prints:
+
+```text
+encoding changed 436 of 576 weights; mean relative change 0.677%, largest 2.344%; bytes added: 0
+  ok      encoding rewrites the two lowest mantissa bits of each weight and leaves the upper 14 bits alone
+  ok      the largest change to a weight is more than one part in 128 and at most three
+  ok      the last 10 weights of a 586-weight row, past the final pair of blocks, are not touched
+  ok      an undamaged encoded row reports every block clean and is not modified
+single-bit faults in bits 15..2 of one block: 224 of 224 repaired exactly
+  ok      every one of the 224 single-bit faults is located and repaired bit for bit
+two-bit faults in one block: 24976 pairs; 24976 flagged, 0 wrongly "repaired", 0 not noticed
+  ok      all 24,976 two-bit faults are flagged and none is miscorrected
+  ok      a flipped low bit is reported as a corrupt code for the partner block, and is not repaired
+  ok      one fault in each block of a pair: both repaired
+PASS  every line above holds.
+```
+
+The one-bit and two-bit lines are exhaustive for one block: every single fault and every pair of faults among its 224 protected bits, not a sample.
+
+## Use it
+
+```c
+#include "bf16_secded_inplace.h"
+
+bf16_ecc_encode_row(row, n);          /* once: overwrites two bits of each weight */
+
+bf16_ecc_stats_t st;
+bf16_ecc_heal_row(row, n, &st);       /* any time later: repairs what it can */
+if (st.multi_detected || st.parity_corrupt) {
+    /* damage it could not repair: reload this row from a good copy */
+}
+```
+
+`bf16_ecc_heal_block()` does one block and reports which weight and which bit it repaired.
+
+## The edges
+
+Each row is a line of the run above.
+
+| | what happens | what that asks of the caller |
+| :--- | :--- | :--- |
+| **The weights change** | Encoding rewrote 436 of 576 weights. A weight moves by at most 3 parts in 128 of its power of two: 2.34% at worst, 0.68% on average in this run. The upper 14 bits are never touched. | Decide whether your model tolerates that before using this. If the weights must stay bit-identical, this is the wrong header; [`bf16_wind13.h`](bf16_wind13.md) is lossless. |
+| **One flipped bit among the upper 14** | Located and repaired exactly, in all 224 positions of a block. | Nothing. |
+| **Two flipped bits in one block** | Flagged, in all 24,976 pairs. None is "repaired" into a third value and none passes as clean. | Reload the row. The header cannot repair it. |
+| **A flipped bit among the low two** | Those bits are the partner's code. The partner is then reported as having a corrupt code and is left alone; the flipped bit is **not** repaired, and that partner block is unprotected until the row is encoded again. | Treat a corrupt-code report as a reason to reload or re-encode. |
+| **A row whose length is not a multiple of 32** | Blocks are processed in pairs. The weights past the last full pair — 10 of 586 in the run — are neither changed nor protected. | Pad, or protect the remainder some other way. |
+| **One fault in each block of a pair** | Both are repaired. | Nothing. |
+
+## What else is checked
+
+`make verify` runs this header's suite in [`src/bf16wind.c`](../src/bf16wind.c): the 560 ways three weights of a block can be chosen all give distinct signatures; 10,000 random one-bit faults repaired; 10,000 random two-bit faults detected with none miscorrected; and a block of memory wiped to zero is caught, because the code's checksum starts from a non-zero value.
+
+## Licence
+
+Apache-2.0, like the rest of this repository. The header carries its own licence line, so it can travel alone.

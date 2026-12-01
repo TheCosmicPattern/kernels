@@ -27,7 +27,7 @@ row_bytes(K) = 1 + ceil(13 * K / 8)
 - **Bit-exact lossless bijection** (`0.0` bit error, `0.0` perplexity change) whenever `max_exp - min_exp <= 31`.
 - **Strict safety fallback:** Any row with `span > 31` returns `BF16_WIND13_ERR_SPAN_OVERFLOW` (`INAPPLICABLE`) — never silently clamps or corrupts an outlier.
 - **$O(1)$ random-access row offset:** Row `r` starts at byte `r * row_bytes(K)` directly inside an `mmap` buffer — zero decompression table, zero entropy decoder, zero header per block.
-- **Optional zero-byte-overhead ECC (`bf16_secded_inplace`):** Unused BF16 exponent space can optionally carry transverse `GF(16)` cubic parity (`560/560` weight-3 separation) for silent-data-corruption detection on disk/NVMe.
+- **Optional zero-byte-overhead ECC (`bf16_secded_inplace`):** The two lowest mantissa bits of each weight can optionally carry transverse `GF(16)` cubic parity (`560/560` weight-3 separation) for silent-data-corruption detection on disk/NVMe. That option is **not lossless**: it replaces those two bits of every weight.
 
 ## 4. Measured Benchmark on Real `SmolLM2-1.7B` (`16,384 × 576 = 18.87 MB` BF16, Apple M3 Single Thread)
 

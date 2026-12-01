@@ -29,7 +29,7 @@ make standalone    # prove each header compiles alone in an empty directory
 | :--- | :--- | :--- |
 | [`bf16_wind13.h`](include/bf16_wind13.h) | lossless `bfloat16` row storage by relative-exponent winding, with `O(1)` row access | **`13.01` bits/weight**, `0` outliers, `0` bit errors, `937 B` row stride, `355`–`447 MB/s` pack+unpack over five runs of `make verify` on `2026-12-01` with other work running on the machine (an earlier run recorded `1156 MB/s`; it was not reproduced that day) — against `zlib -9` at `12.80` and `lzma` at `11.98`, both of which lose random access |
 | [`exact_dot_f40.h`](include/exact_dot_f40.h) | multi-stage carry-save integer dot product with a sticky tail and certified-rounding early exit | **`0.0` drift across all `24` column permutations** (FP32 MAC drifts up to `2.0`); exact `2^-41` recovery under catastrophic cancellation; exact across `200` octaves including the `bfloat16` subnormal `2^-133` |
-| [`bf16_secded_inplace.h`](include/bf16_secded_inplace.h) | single-error-correcting, double-error-detecting code carried **inside the unused exponent slots** | **`0` extra storage bytes**; `560/560` weight-3 burst separation; `10000/10000` 1-bit repairs; `10000/10000` 2-bit detections with **`0` silent miscorrections** |
+| [`bf16_secded_inplace.h`](include/bf16_secded_inplace.h) | single-error-correcting, double-error-detecting code carried **in the two lowest mantissa bits of every weight**: no bytes are added, and the weights change | **`0` extra storage bytes**, at the cost of two mantissa bits per weight (mean change `0.68%`, largest `2.34%`, in the run of `make examples`); `560/560` weight-3 burst separation; `10000/10000` 1-bit repairs; `10000/10000` 2-bit detections with **`0` silent miscorrections** |
 | [`mersenne_tess.h`](include/mersenne_tess.h) | locate which bytes of a large shard changed, divide-free and multiply-free | exact `F(a‖b) = rotl(F(a), \|b\|) ⊕ F(b)` across a `294,912`-byte split; `103` comparisons to a 23-byte bracket on a `10 MB` shard, against `15,547` for a flat scan |
 | [`epoch_stream.h`](include/epoch_stream.h) | framing and resynchronisation for a byte stream, with `O(1)` 2-byte seek | **`1.000×`** — bijective, so framing costs nothing; `15/15` frame slips detected |
 
@@ -49,8 +49,9 @@ files named below, and are **not** printed by `make verify`. Until
 page of its own: what it computes, the smallest program that uses it
 (`make examples` builds and runs them), and what its code does at the edges.
 Written so far: [`docs/exact_dot_f40.md`](docs/exact_dot_f40.md),
-[`docs/bf16_wind13.md`](docs/bf16_wind13.md) and
-[`docs/mersenne_tess.md`](docs/mersenne_tess.md). Two are still to be written.
+[`docs/bf16_wind13.md`](docs/bf16_wind13.md),
+[`docs/mersenne_tess.md`](docs/mersenne_tess.md) and
+[`docs/bf16_secded_inplace.md`](docs/bf16_secded_inplace.md). One is still to be written.
 
 **Nothing here is cryptographic.** The error-correcting code and the shard
 localizer detect *random* corruption — bit rot, a bad DMA, a truncated

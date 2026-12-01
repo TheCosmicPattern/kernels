@@ -28,7 +28,7 @@ Five small, self-contained C files. Each one does a specific job on the weights 
 
 Some entries name the author's own working records — a liability ledger, a footing ledger, and the small programs that generate these pages from them. **Those are not published.** They are named so that each entry stays traceable on the author's side, and nothing here depends on your being able to open them: every claim made about *this* repository can be checked against *this* repository, with the commands in its `README.md`.
 
-On 2026-12-01 this repository has **4 open**, **25 fixed** and **1 withdrawn** entries.
+On 2026-12-01 this repository has **4 open**, **26 fixed** and **1 withdrawn** entries.
 
 A **withdrawn** entry is one the author filed and then took back, because the defect it alleged was not a defect. They are kept, with their grounds, for the same reason the fixed ones are: a reader deciding whether to trust this record is owed the times it was wrong *about itself*, not only the times the mathematics was wrong.
 
@@ -88,7 +88,7 @@ A **withdrawn** entry is one the author filed and then took back, because the de
 
 ---
 
-## Fixed, kept on the record (25)
+## Fixed, kept on the record (26)
 
 Recorded rather than quietly corrected, so that you can see what was wrong and judge the correction for yourself. The author's full entry for each is longer than the summary here.
 
@@ -119,6 +119,7 @@ Recorded rather than quietly corrected, so that you can see what was wrong and j
 | `L80` | a claim stronger than the evidence | MEDIUM | THE CITATION FILE DESCRIBES MORE THAN THE TREE HOLDS. Its abstract states a two-stage cascade that skips 51.26 percent of output-vocabulary multiply-accumulates with the argmax exact by certificate, and an ARM64 cast kernel that fits one 128-byte… |
 | `L81` | a working practice, not a defect in the mathematics | HIGH | EVERY EXPORT READ THE WORKING FILES OF ITS SOURCE, SO WHAT SHIPPED CORRESPONDED TO NO COMMIT. An edit another session had not finished, or had not committed, travelled into a tree that ships; and a check that takes a quarter of an hour could be overtaken… |
 | `L82` | a mathematical error | HIGH | A HEADER THAT CALLS ITSELF EXACT ROUNDED ONE ROW THE WRONG WAY AND SAID NOTHING, AND I HAD WRITTEN ITS EDGES DOWN FROM READING WITHOUT RUNNING THEM. The author's question on my first page for it was whether I was assuming function from presence. For three… |
+| `L84` | a claim stronger than the evidence | HIGH | THREE PAGES SAID THE ERROR-CORRECTING CODE LIVES IN UNUSED EXPONENT SLOTS. IT LIVES IN THE WEIGHTS' OWN MANTISSA BITS, AND PROTECTING A ROW CHANGES THE ROW. The front page, the citation abstract and the upstream RFC each described the code as carried… |
 
 ---
 
