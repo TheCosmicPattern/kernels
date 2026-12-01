@@ -28,13 +28,13 @@ Five small, self-contained C files. Each one does a specific job on the weights 
 
 Some entries name the author's own working records — a liability ledger, a footing ledger, and the small programs that generate these pages from them. **Those are not published.** They are named so that each entry stays traceable on the author's side, and nothing here depends on your being able to open them: every claim made about *this* repository can be checked against *this* repository, with the commands in its `README.md`.
 
-On 2026-12-01 this repository has **4 open**, **26 fixed** and **1 withdrawn** entries.
+On 2026-12-01 this repository has **5 open**, **26 fixed** and **1 withdrawn** entries.
 
 A **withdrawn** entry is one the author filed and then took back, because the defect it alleged was not a defect. They are kept, with their grounds, for the same reason the fixed ones are: a reader deciding whether to trust this record is owed the times it was wrong *about itself*, not only the times the mathematics was wrong.
 
 ---
 
-## Still open (4)
+## Still open (5)
 
 ### `L36` — a result claimed that is not actually runnable here
 
@@ -85,6 +85,18 @@ A **withdrawn** entry is one the author filed and then took back, because the de
 **The fix.** DONE: 13_MECHANISMS.tsv holds one row per receiving mechanism, with whether its rule was read; bin/route_units.py resolves every venue cell to those rows, checks each payload among the tracked files of the tree that ships, keeps what it cannot match, and counts the trees and forks the routes require; 14_ROUTES.md carries the result and what it changes; launch rows 2.9, 3.2 and 6.6 are amended in place with the date. OPEN, MINE: a TeX source for each unit whose route is the preprint server and whose source is Markdown; a tree for the notes; the payload each remaining mechanism takes, in the order of section 4 of that document. THE AUTHOR'S: every final act, since each is an account, an identity, an endorsement or a post; and whether a name and an email may be written into another project's contributor file. SAID BY THE AUTHOR ON 2026-12-01: the trees are not ideal for the roles the routes describe, and I had described those roles without trying to make the trees fit them. STARTED THAT DAY, WITH THE TREE THAT HAS THE MOST ROUTES: the kernels venue cells themselves say stb-style, which is one repository in which each header is its own landing, so the tree is not split; each header is owed a page for the reader its routes send, with the smallest program that uses it and what its code does at its edges, read from the code. The first is built for the exact dot product, the header three of its routes point at: the header was read whole, its example was compiled under the tree's own flags and run, and its page states five things the front door did not, among them that a row longer than 1536 columns is shortened without an error. make examples builds and runs it, in CI as well. These files are kept under payload/kernels/ in this directory at the paths they ship at, because the research tree is read here and not written. NOT
 
 **Where it stands now.** DONE: the other four headers; a manifest and a root of its own for the linter; a paper file for the second software journal route; TeX for fourteen preprint routes, which cannot be built or compiled on this machine, where neither the converter nor the TeX engine is installed. 2026-12-01, LATER THE SAME DAY: the author's instruction was to manage what is owed so that it is actioned and not stated, to fix what is found broken and not leave it, and to keep to the prize, which is true and valuable things pushed. 15_OWED.tsv and bin/owed.py are that: each piece of owed work is a row with the command that says whether it is done, and nothing is marked done by hand. The second header page is built the same way as the first. The front page's speed for the winding header is now what the verifier printed that day, with the earlier figure kept and labelled; the RFC loses this directory's unit code from its title and says that its package is proposed and not built.
+
+### `L85` — a working practice, not a defect in the mathematics
+
+*Severity: high. Standing: open.*
+
+**Where.** three repositories under the organisation on the code host that predate this directory; 17_EXISTING_REPOSITORIES.md (new); 15_OWED.tsv rows O12 and O14 to O20; 00_RELEASE_ARCHITECTURE.md and 03_LAUNCH_SEQUENCE.md, which plan as if the organisation's page were empty
+
+**What is wrong.** THE INITIATIVE PLANNED A FIRST PUSH TO AN ORGANISATION THAT ALREADY HAD THREE REPOSITORIES, AND I TREATED THEM AS SOMEONE ELSE'S. Two are public and one private. The author's instruction on 2026-12-01 was to take them into this initiative as its own: they are rough and not to standard, they are the reason work moved off the host until ready, and they are initiatives in themselves, to be given their value, purpose and placement here and improved by the method in the author's PRCT directory. Until that day this directory had not read one file of them, and had twice recorded their existence as unverified. Read in part since: one is the public first form of the number-theory line, built with a verifier and a CI workflow; one is the code companion of the second archive deposit, holding the test of the one prediction that paper states as falsifiable; one is that paper's TeX source, which the preprint routes lack. I also reported one of their statements as false and cut down, and the author corrected that: the complements are part of what makes the whole work and are not to be cleaved off.
+
+**How it is known.** The code host's listing and clones of all three, 2026-12-01. Read whole: the first repository's front page, verifier and main proof; the second's front page; the third's one file; and three of the seven files of the method. By arithmetic on the third: one printed figure evaluates to 73.04 where the paper prints 73.00, and one evaluates as printed. The rest is listed as unread in 17_EXISTING_REPOSITORIES.md section 2.
+
+**The fix.** DONE: the three are in this directory's inventory with what has and has not been read of each, their placement beside the staged trees, the method as first read, and eight queue rows each with the command that decides it. NOT DONE, AND SAID AS SUCH: the reading of the first repository's mathematics from the whole family and its complements, which the author directed; my write of it as a program was stopped by a safety classifier before the file existed, and it is not retried as it was. The design in section 4 rests on three of seven method files and is to be redone when the rest are read. THE AUTHOR'S: anything changed on the host, and first the personal details on a public front page (L83).
 
 ---
 
