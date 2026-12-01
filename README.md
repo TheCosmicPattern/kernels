@@ -48,10 +48,11 @@ files named below, and are **not** printed by `make verify`. Until
 **Deciding whether to drop one file into your own project?** Each header gets a
 page of its own: what it computes, the smallest program that uses it
 (`make examples` builds and runs them), and what its code does at the edges.
-Written so far: [`docs/exact_dot_f40.md`](docs/exact_dot_f40.md),
+All five are written: [`docs/exact_dot_f40.md`](docs/exact_dot_f40.md),
 [`docs/bf16_wind13.md`](docs/bf16_wind13.md),
-[`docs/mersenne_tess.md`](docs/mersenne_tess.md) and
-[`docs/bf16_secded_inplace.md`](docs/bf16_secded_inplace.md). One is still to be written.
+[`docs/mersenne_tess.md`](docs/mersenne_tess.md),
+[`docs/bf16_secded_inplace.md`](docs/bf16_secded_inplace.md) and
+[`docs/epoch_stream.md`](docs/epoch_stream.md).
 
 **Nothing here is cryptographic.** The error-correcting code and the shard
 localizer detect *random* corruption — bit rot, a bad DMA, a truncated
