@@ -49,7 +49,7 @@ A footing is often a phrase built around one of those words rather than the bare
 | `B4-ROPE-SWIGLU` | I | **measured** | `READY_WITH_CUT` | `test_suite.py; dossiers make demonstrators` |
 | `F4-HONEST-POSTMORTEM` | I | **measured** | `READY` | `every number traced to a live run` |
 
-The names in the first column are the author's filing labels; they carry no meaning beyond letting two documents refer to the same piece. The last column names the check and, where it was recorded, what a passing run prints — so `verify_all.py 15/15` means *run that file and expect it to report 15 of 15*. `README.md` gives the exact command line, the interpreter it needs, and how long it takes.
+The names in the first column are the author's filing labels; they carry no meaning beyond letting two documents refer to the same piece. The last column names the check and, where it was recorded, what a passing run prints: a figure such as `12/12` means *run that file and expect it to report that many of that many*, and a check whose run prints more than one such line lists each. `README.md` gives the exact command line, the interpreter it needs, and how long it takes.
 
 ---
 
