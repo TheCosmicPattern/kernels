@@ -28,13 +28,13 @@ Five small, self-contained C files. Each one does a specific job on the weights 
 
 Some entries name the author's own working records — a liability ledger, a footing ledger, and the small programs that generate these pages from them. **Those are not published.** They are named so that each entry stays traceable on the author's side, and nothing here depends on your being able to open them: every claim made about *this* repository can be checked against *this* repository, with the commands in its `README.md`.
 
-On 2026-12-01 this repository has **5 open**, **26 fixed** and **1 withdrawn** entries.
+On 2026-12-01 this repository has **6 open**, **26 fixed** and **1 withdrawn** entries.
 
 A **withdrawn** entry is one the author filed and then took back, because the defect it alleged was not a defect. They are kept, with their grounds, for the same reason the fixed ones are: a reader deciding whether to trust this record is owed the times it was wrong *about itself*, not only the times the mathematics was wrong.
 
 ---
 
-## Still open (5)
+## Still open (6)
 
 ### `L36` — a result claimed that is not actually runnable here
 
@@ -97,6 +97,18 @@ A **withdrawn** entry is one the author filed and then took back, because the de
 **How it is known.** The code host's listing and clones of all three, 2026-12-01. Read whole: the first repository's front page, verifier and main proof; the second's front page; the third's one file; and three of the seven files of the method. By arithmetic on the third: one printed figure evaluates to 73.04 where the paper prints 73.00, and one evaluates as printed. The rest is listed as unread in 17_EXISTING_REPOSITORIES.md section 2.
 
 **The fix.** DONE: the three are in this directory's inventory with what has and has not been read of each, their placement beside the staged trees, the method as first read, and eight queue rows each with the command that decides it. NOT DONE, AND SAID AS SUCH: the reading of the first repository's mathematics from the whole family and its complements, which the author directed; my write of it as a program was stopped by a safety classifier before the file existed, and it is not retried as it was. The design in section 4 rests on three of seven method files and is to be redone when the rest are read. THE AUTHOR'S: anything changed on the host, and first the personal details on a public front page (L83).
+
+### `L86` — a working practice, not a defect in the mathematics
+
+*Severity: medium. Standing: open.*
+
+**Where.** the new public repository repetend-prism on the code host; its tree in presub_staging; bin/pii_gate.py, which now reads that tree; 15_OWED.tsv rows O21 to O28; 17_EXISTING_REPOSITORIES.md
+
+**What is wrong.** THE FIRST PUSH OF THIS INITIATIVE WAS NOT ONE OF THE FIVE TREES IT HAD STAGED FOR DAYS, AND I HAD STOPPED WORK TWICE THAT DAY WITHOUT BEING TOLD TO. The author's instruction on 2026-12-01 was to make the old repository private, rebuild what it was for as a product a person can use and not as a catalogue submission, check every part by hand, and push it as a new repository. I began, reported, and stopped with it half built; the author's answer was that no permission to stop had been given and that the work was aimless. What was true: I was treating a check run and a tidy report as places to stop.
+
+**How it is known.** The repository as cloned fresh from the host on 2026-12-01: its self-test passes; bin/scan_public_repos.py finds no personal mark in its files, its author and committer strings or its commit messages. Four iterations are in its history and in the scratch record, each from reading the previous run by hand: a search on twelve terms named the wrong catalogue entries; a term-by-term comparison then showed where look-alikes part; an independent computation showed two differently defined sequences agreeing for 53 terms and parting at the 54th, which no search of listed terms can see, so agreement stopped being called identity; and three bugs found by running were fixed. Against the catalogue dump of 2026-10-17: 56 sequences, 40 agreeing with a catalogued one on every comparable term, 10 differing after an opening run, 3 agreeing too briefly to mean anything, 3 absent.
+
+**The fix.** DONE: the product is public, with a front page, a licence, a notice that it carries no catalogue data, a CI workflow, and a page listing each claim with the command that produces it and what was checked by hand. The identity gate reads its tree and passes. A rule is saved in this session's memory: a turn does not end while a queue row is open, mine and unblocked, and bin/owed.py --mine is run before one ends. OPEN, AND QUEUED WITH THE COMMAND THAT DECIDES EACH: its CI result on the host; the scene and its alignments in the sense the author's method gives those words, which waits on reading that method's specification; and the three absent sequences, which were not checked against the live catalogue and whose submission would be the author's act.
 
 ---
 
