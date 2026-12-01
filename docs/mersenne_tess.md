@@ -42,6 +42,12 @@ the same flip at width 7: 2022 spans; first differing span covers bytes [2500, 2
   ok      the same change is seen at width 31
   ok      the folded remainder equals k mod w for w = 31 and w = 63
   ok      for w = 10, which is not 2^r - 1, it does not: pass only such widths
+100 single flipped bits in a 262144-byte shard, the flat scan of one level against the walk down many:
+  width 31,  2 levels: many levels hold the flip 100 of 100 in 63 comparisons on average; the flat scan 100 of 100 in 62
+  width  7, 47 levels: many levels hold the flip 86 of 100, miss it 11 times and report no difference 3 times, in 2615 comparisons on average; the flat scan 100 of 100 in 66380
+  ok      the flat scan of one level brackets the flipped byte every time, at both widths
+  ok      at width 31 the walk down many levels brackets it every time as well
+  ok      at width 7 it does not: a 7-bit fingerprint can agree over a changed span, and the level below is then started past the change
 PASS  every line above holds.
 ```
 
@@ -57,7 +63,7 @@ uint64_t fb = mtess_fold_bytes(buf + cut, n - cut, 31);
 uint64_t same = mtess_compose(fa, fb, n - cut, 31);            /* ... joined: equals `whole` */
 ```
 
-To bracket a difference, cut each file into spans with `mtess_sieve_bytes()`, fill an `mtess_level_t` for each, and call `mtess_localize()`; the example does exactly this. The caller supplies every array: one entry per input byte is always enough.
+To bracket a difference, cut each file into spans with `mtess_sieve_bytes()`, fill an `mtess_level_t` for each, and call `mtess_localize()` with one level; Part 1 of the example does exactly this. To stack levels, build each one above from the one below with `mtess_ascent_deltas()` and `mtess_sieve_u64()`, as Part 3 does, and read the edge below before relying on the answer. The caller supplies every array: one entry per input byte is always enough.
 
 ## The edges
 
@@ -67,13 +73,14 @@ Each row is a line of the run above.
 | :--- | :--- | :--- |
 | **Two changes that cancel** | The fingerprint is linear over XOR. Two flips that land on the same rotated position cancel: at width 31, the same bit in two bytes 31 bytes apart leaves the fingerprint **unchanged**. | Do not rely on one width. The same pair is seen at width 63. |
 | **A width narrower than a byte** | At width 7 each byte is folded onto 7 bits, so bit 7 lands on bit 0 and a byte changed by `0x81` leaves the fingerprint **unchanged**. | Use a width of at least 8 bits for detection. Width 31 sees that change. |
-| **Width and bracket size pull opposite ways** | Spans close often at a small width and rarely at a large one. On 4096 random bytes, width 31 made 2 spans and bracketed one flipped bit to 3,427 bytes; width 7 made 2,022 spans and bracketed it to 3 bytes, after 1,264 comparisons. | A single level is either coarse or slow to scan. The narrow brackets and low comparison counts on the front page come from several levels stacked, each cutting the level below; `make verify` builds that, and this example does not. |
+| **Width and bracket size pull opposite ways** | Spans close often at a small width and rarely at a large one. On 4096 random bytes, width 31 made 2 spans and bracketed one flipped bit to 3,427 bytes; width 7 made 2,022 spans and bracketed it to 3 bytes, after 1,264 comparisons. | A single level is either coarse or slow to scan, and it is always right: its bracket held the flipped byte in every trial of Part 3. |
+| **Levels stacked at a narrow width** | Each level cuts the one below into spans, and a difference is followed from the top level down. At width 7, in Part 3, that took 2,615 comparisons on average against 66,380 for the flat scan, and in 14 of 100 trials it returned a bracket that does **not** hold the flipped byte (11) or reported no difference (3). A 7-bit fingerprint can agree over a changed span; the level below is then started past the change. At width 31 it was right in every trial, and there are so few levels that it saves almost nothing. | Stack levels only at a width where two different spans do not share a fingerprint in practice, and treat a many-level answer at width 7 as a hint to be confirmed by the flat scan. Until 2026-12-01 this page said the repository's own check built the stacked levels; it does not, and nothing here exercised them before Part 3. |
 | **Only widths of the form `2^r − 1`** | The remainder by bit-folding equals `k mod w` for 31 and 63. For 10 it does not. Nothing checks the width you pass. | Pass 7, 15, 31 or 63. |
 | **Compiler** | The header calls `__builtin_clzll` and `__builtin_ctzll`, and `__builtin_bitreverse64` where Clang has it. | GCC or Clang. It is C99 plus those built-ins, not strict ISO C. |
 
 ## What else is checked
 
-`make verify` runs this header's part of the suite in [`src/bf16wind.c`](../src/bf16wind.c): the composition law across a 294,912-byte split at width 31. The multi-level figures on the front page — comparisons to a bracket on a 10 MB shard, against a flat scan — were measured on a model file and are not among the lines `make verify` prints.
+`make verify` runs this header's part of the suite in [`src/bf16wind.c`](../src/bf16wind.c): the composition law across a 294,912-byte split at width 31. It does not build stacked levels. Part 3 of the example is the only place they are exercised, and its lines above are what is known about them here.
 
 ## Licence
 

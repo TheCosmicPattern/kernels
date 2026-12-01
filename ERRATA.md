@@ -28,13 +28,13 @@ Five small, self-contained C files. Each one does a specific job on the weights 
 
 Some entries name the author's own working records — a liability ledger, a footing ledger, and the small programs that generate these pages from them. **Those are not published.** They are named so that each entry stays traceable on the author's side, and nothing here depends on your being able to open them: every claim made about *this* repository can be checked against *this* repository, with the commands in its `README.md`.
 
-On 2026-12-01 this repository has **6 open**, **28 fixed** and **1 withdrawn** entries.
+On 2026-12-01 this repository has **7 open**, **28 fixed** and **1 withdrawn** entries.
 
 A **withdrawn** entry is one the author filed and then took back, because the defect it alleged was not a defect. They are kept, with their grounds, for the same reason the fixed ones are: a reader deciding whether to trust this record is owed the times it was wrong *about itself*, not only the times the mathematics was wrong.
 
 ---
 
-## Still open (6)
+## Still open (7)
 
 ### `L36` — a result claimed that is not actually runnable here
 
@@ -111,6 +111,18 @@ A **withdrawn** entry is one the author filed and then took back, because the de
 **How it is known.** The repository as cloned fresh from the host on 2026-12-01: its self-test passes; bin/scan_public_repos.py finds no personal mark in its files, its author and committer strings or its commit messages. Four iterations are in its history and in the scratch record, each from reading the previous run by hand: a search on twelve terms named the wrong catalogue entries; a term-by-term comparison then showed where look-alikes part; an independent computation showed two differently defined sequences agreeing for 53 terms and parting at the 54th, which no search of listed terms can see, so agreement stopped being called identity; and three bugs found by running were fixed. Against the catalogue dump of 2026-10-17: 56 sequences, 40 agreeing with a catalogued one on every comparable term, 10 differing after an opening run, 3 agreeing too briefly to mean anything, 3 absent.
 
 **The fix.** DONE: the product is public, with a front page, a licence, a notice that it carries no catalogue data, a CI workflow, and a page listing each claim with the command that produces it and what was checked by hand. The identity gate reads its tree and passes. A rule is saved in this session's memory: a turn does not end while a queue row is open, mine and unblocked, and bin/owed.py --mine is run before one ends. OPEN, AND QUEUED WITH THE COMMAND THAT DECIDES EACH: its CI result on the host; the scene and its alignments in the sense the author's method gives those words, which waits on reading that method's specification; and the three absent sequences, which were not checked against the live catalogue and whose submission would be the author's act. LATER THE SAME DAY, WITHOUT STOPPING: its first CI run on the host failed before any test ran, because the oldest Python it asked for is no longer offered there; fixed, and all four jobs pass. The scene is now read in the terms of the author's method, each as a computed quantity: the tableau of digits, the digits excluded, the ties, the separation, the alignment of blocks with the all-top-digits value, and the long-division step as view, lift and remainder. AND IT FOUND SOMETHING. Its digit-sum rule matched, on every listed term, two catalogued sequences defined by an iterated process that mentions no digits. Tested without the catalogue in 11,292 cases over four bases with no exception, then proved for every base by reading one long-division step backwards: the proof is in the repository. For base 2 the catalogue already records it, in a formula added in May 2026. For base 3 the entry, read in full from the archived export of 2026-10-17, has no formula line. THE AUTHOR'S: whether to offer that formula to the catalogue, which needs an account there and a look at the live entry first; nothing was sent anywhere.
+
+### `L91` — a claim stronger than the evidence
+
+*Severity: high. Standing: open.*
+
+**Where.** kernels front page, the row for mersenne_tess.h ("103 comparisons to a 23-byte bracket on a 10 MB shard, against 15,547 for a flat scan"); include/mersenne_tess.h, mtess_localize with more than one level; docs/mersenne_tess.md; examples/mersenne_tess_example.c
+
+**What is wrong.** THE MANY-LEVEL USE OF THE SHARD LOCALIZER IS UNTESTED IN THE TREE, ITS FRONT-PAGE FIGURE IS NOT REPRODUCED BY ANY COMMAND, AND EXERCISED DIRECTLY IT RETURNS WRONG BRACKETS AT WIDTH 7. Found while working the owed row for the front page's separately measured figures. The command-line tool tests only the composition law; the example tests one level. Built with one width at every level from the header's own functions (sieve bytes, ascent deltas, sieve words, repeat until one span), and given one flipped bit at random positions: at width 7, of 300 flips in a 256 KiB shard the returned bracket holds the flipped byte 268 times, misses it 22 times and reports no difference 10 times, with a worst case of 347,647 comparisons where a single-level scan averages 62,316 and is right 300 of 300; of 200 flips in a 1 MiB shard, 171 held, 20 missed, 9 none. The cause was traced: a 7-bit fingerprint collides, so a level can agree over a changed input, and the start handed down then lies past the first changed span. At width 31 the bracket held 300 of 300 and 200 of 200, but the hierarchy has two or three levels and saves little (mean 70 comparisons against 69; 156 against 291). The figure on the front page was measured by a harness that is not in the tree and may have built its levels differently (the level record carries its own width).
+
+**How it is known.** feedback/kernels_mersenne_tess_2026-12-01/tess_many.c and tess_levels3.c, compiled under the tree's own flags against kernels_github/include/mersenne_tess.h on 2026-12-01; their printed output is quoted in this row
+
+**The fix.** OPEN, MINE, and it stands in front of the kernels push: (1) the example gains a part that builds the levels and prints, for a fixed set of flips, how often the bracket holds the flip and the comparisons against a single-level scan, at width 7 and at width 31, with the single level as its twin; (2) the header's page states the edge: more than one level is safe only at a width where the fingerprint does not collide in practice, and a single level is always right; (3) the front-page row is restated to what that example prints, and the model-file figure is either reproduced by a command or removed. NOT MINE: the header itself is in the research tree, which is read from here and not written; whether the descent should re-check below the handed start is the author's or that tree's session's.
 
 ---
 

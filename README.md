@@ -30,7 +30,7 @@ make standalone    # prove each header compiles alone in an empty directory
 | [`bf16_wind13.h`](include/bf16_wind13.h) | lossless `bfloat16` row storage by relative-exponent winding, with `O(1)` row access | **`13.01` bits/weight**, `0` outliers, `0` bit errors, `937 B` row stride, `355`–`447 MB/s` pack+unpack over five runs of `make verify` on `2026-12-01` with other work running on the machine (an earlier run recorded `1156 MB/s`; it was not reproduced that day) — against `zlib -9` at `12.80` and `lzma` at `11.98`, both of which lose random access |
 | [`exact_dot_f40.h`](include/exact_dot_f40.h) | multi-stage carry-save integer dot product with a sticky tail and certified-rounding early exit | **`0.0` drift across all `24` column permutations** (FP32 MAC drifts up to `2.0`); exact `2^-41` recovery under catastrophic cancellation; exact across `200` octaves including the `bfloat16` subnormal `2^-133` |
 | [`bf16_secded_inplace.h`](include/bf16_secded_inplace.h) | single-error-correcting, double-error-detecting code carried **in the two lowest mantissa bits of every weight**: no bytes are added, and the weights change | **`0` extra storage bytes**, at the cost of two mantissa bits per weight (mean change `0.68%`, largest `2.34%`, in the run of `make examples`); `560/560` weight-3 burst separation; `10000/10000` 1-bit repairs; `10000/10000` 2-bit detections with **`0` silent miscorrections** |
-| [`mersenne_tess.h`](include/mersenne_tess.h) | locate which bytes of a large shard changed, divide-free and multiply-free | exact `F(a‖b) = rotl(F(a), \|b\|) ⊕ F(b)` across a `294,912`-byte split; `103` comparisons to a 23-byte bracket on a `10 MB` shard, against `15,547` for a flat scan |
+| [`mersenne_tess.h`](include/mersenne_tess.h) | locate which bytes of a large shard changed, divide-free and multiply-free | exact `F(a‖b) = rotl(F(a), \|b\|) ⊕ F(b)` across a `294,912`-byte split. In `make examples`, on a 256 KiB shard and 100 single flipped bits: the flat scan of one level of spans brackets the flip every time; stacked levels at width 7 take 2,615 comparisons on average against 66,380 and **miss the flip in 14 of 100 trials**; at width 31 they are always right and save almost nothing. An earlier figure here (`103` comparisons against `15,547` on a 10 MB model file) came from a harness that is not in this repository and is withdrawn until a command reproduces it |
 | [`epoch_stream.h`](include/epoch_stream.h) | framing and resynchronisation for a byte stream, with `O(1)` 2-byte seek | **`1.000×`** — bijective, so framing costs nothing; `15/15` frame slips detected |
 
 `make verify` prints, on your machine: the bits per weight, the rows that did not
@@ -40,10 +40,10 @@ across the 294,912-byte split; and the framing ratio and frame-slip count. If
 one of those does not reproduce, that is the bug report this repository most
 wants.
 
-The comparisons with `zlib` and `lzma`, the FP32 drift figure and the
-shard-localizer's comparison counts were measured separately, on the model
-files named below, and are **not** printed by `make verify`. Until
-`2026-12-01` this paragraph said every number above was.
+The comparisons with `zlib` and `lzma` and the FP32 drift figure were measured
+separately, on the model files named below, and are **not** printed by
+`make verify`. Until `2026-12-01` this paragraph said every number above was.
+The shard localizer's comparison counts are printed by `make examples`.
 
 **Deciding whether to drop one file into your own project?** Each header gets a
 page of its own: what it computes, the smallest program that uses it
