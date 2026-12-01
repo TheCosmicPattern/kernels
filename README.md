@@ -36,6 +36,12 @@ make standalone    # prove each header compiles alone in an empty directory
 Every number above is printed by `make verify` on your machine. If one does not
 reproduce, that is the bug report this repository most wants.
 
+**Deciding whether to drop one file into your own project?** Each header gets a
+page of its own: what it computes, the smallest program that uses it
+(`make examples` builds and runs them), and what its code does at the edges.
+The first is [`docs/exact_dot_f40.md`](docs/exact_dot_f40.md); the other four
+are still to be written.
+
 **Nothing here is cryptographic.** The error-correcting code and the shard
 localizer detect *random* corruption — bit rot, a bad DMA, a truncated
 download — and will catch a careless edit. They have no key, and anyone who can

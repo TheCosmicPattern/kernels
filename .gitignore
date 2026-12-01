@@ -1,6 +1,7 @@
 # Built artifacts: this repository ships source only. Releases publish
 # checksums, never binaries in the tree.
 bf16wind
+*_example
 *.o
 *.a
 *.dylib

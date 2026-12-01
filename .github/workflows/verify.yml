@@ -21,6 +21,8 @@ jobs:
         run: make verify
       - name: Prove each header compiles alone in an empty directory
         run: make standalone
+      - name: Build and run the smallest program that uses each header
+        run: make examples
 
   no-binaries:
     runs-on: ubuntu-latest
