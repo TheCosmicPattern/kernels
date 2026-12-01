@@ -61,7 +61,7 @@ Tier is about exposure, not quality.
 | :--- | :--- |
 | **I** | An instrument. You can run it and check it end to end. |
 | **II** | A research note: a self-contained result. |
-| **III** | A programme paper. It depends on a statement that is still open, and says so where the title is read. |
+| **III** | A programme paper. Its conclusion rests on an input it names, either a statement that is still open or one taken from cited work, and it says which where the title is read. |
 | **IV** | Held back. It does not ship, and a page like this one does not describe it. |
 
 A page in one tier may point at its own tier or higher, never lower. That is why the front page of this repository never links to held-back material.
