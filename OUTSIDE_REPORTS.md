@@ -4,14 +4,14 @@
 
 **This is the channel.** It exists because opening a pull request is a high bar for a mathematical objection, and the objection is worth far more than its formatting.
 
-Five small, self-contained C files. Each one does a specific job on the weights of a real machine-learning model, and each ships with the measurement that shows it works and with the attempts that failed.
+Six small, self-contained C files. Each one does a specific job on the weights of a real machine-learning model, and each ships with a program that checks what its page says, beside the attempts that failed.
 
 ---
 
 | | |
 | :--- | :--- |
 | **Where you are** | `OUTSIDE_REPORTS.md` in the **Kernels** repository |
-| **What this repository claims** | Five single-header C99 kernels, each with a program that checks what its page says, and figures measured on live model checkpoints where the front page says so, with the refutations shipped beside the results. |
+| **What this repository claims** | Six single-header C99 kernels, each with a program that checks what its page says, and figures measured on live model checkpoints where the front page says so, with the refutations shipped beside the results. |
 | **Start here instead** | [`README.md`](README.md) — the five kernels and what each one measures |
 | **What is proved and what is open** | [`OPEN_STATEMENTS.md`](OPEN_STATEMENTS.md) |
 | **What is known to be wrong** | [`ERRATA.md`](ERRATA.md) |
@@ -44,6 +44,6 @@ Two things will save you time:
 
 ## The limit of the claim
 
-**This, and nothing beyond it:** five single-header C99 kernels, each with a program that checks what its page says, and figures measured on live model checkpoints where the front page says so, with the refutations shipped beside the results.
+**This, and nothing beyond it:** six single-header C99 kernels, each with a program that checks what its page says, and figures measured on live model checkpoints where the front page says so, with the refutations shipped beside the results.
 
 If you find a stronger claim asserted anywhere in these files — in a title, an abstract, a commit message, a comment — that is itself a defect, and reporting it is as useful as reporting a broken proof. Entries of exactly that kind are already in [`ERRATA.md`](ERRATA.md), filed by the author. The reverse is also worth reporting: a claim typed **weaker** than its own proof supports wastes a reader's time in the other direction, and `ERRATA.md` carries withdrawn entries that were precisely that.

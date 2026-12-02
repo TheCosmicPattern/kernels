@@ -1,0 +1,94 @@
+#!/usr/bin/env python3
+"""Write a Llama-style model's final hidden states, for measuring the prescreen.
+
+    python3 tools/hidden_states.py MODEL_DIR OUT.f32 [N_TOKENS]
+
+Needs numpy (the only file in this repository that does). MODEL_DIR holds a
+`config.json` and one `model.safetensors` of a Llama-architecture model with
+bfloat16 weights, such as SmolLM2-135M-Instruct. The input is a fixed sequence
+of token ids, so no tokenizer is needed: ids 1000, 1001, ... (N_TOKENS of them,
+256 by default). The model is run with full causal attention, and the hidden
+state after the final RMSNorm at every position is written as float32,
+row after row: these are the vectors the output-vocabulary projection
+multiplies, and what tools/measure_argmax.c reads.
+"""
+import json
+import math
+import os
+import struct
+import sys
+
+import numpy as np
+
+
+def load(path):
+    with open(path, "rb") as f:
+        n = struct.unpack("<Q", f.read(8))[0]
+        hdr = json.loads(f.read(n))
+    base = 8 + n
+    buf = np.memmap(path, dtype=np.uint8, mode="r")
+    out = {}
+    for k, m in hdr.items():
+        if k == "__metadata__":
+            continue
+        if m["dtype"] != "BF16":
+            raise SystemExit(f"{k}: dtype {m['dtype']}, expected BF16")
+        s, e = m["data_offsets"]
+        raw = np.frombuffer(buf[base + s:base + e], dtype=np.uint16)
+        out[k] = (raw.astype(np.uint32) << 16).view(np.float32).reshape(m["shape"])
+    return out
+
+
+def main(argv):
+    if len(argv) < 2:
+        print(__doc__)
+        return 2
+    mdir, out_path = argv[0], argv[1]
+    T = int(argv[2]) if len(argv) > 2 else 256
+    cfg = json.load(open(os.path.join(mdir, "config.json"), encoding="utf-8"))
+    L, d, H, KV = cfg["num_hidden_layers"], cfg["hidden_size"], cfg["num_attention_heads"], cfg["num_key_value_heads"]
+    hd, eps, theta = d // H, cfg["rms_norm_eps"], cfg["rope_theta"]
+    w = load(os.path.join(mdir, "model.safetensors"))
+
+    def rms(x, g):
+        return x / np.sqrt((x * x).mean(-1, keepdims=True) + eps) * g
+
+    def rope(x, pos):
+        half = hd // 2
+        inv = np.float32(1.0) / (np.float32(theta) ** (np.arange(0, half, dtype=np.float32) / np.float32(half)))
+        ang = np.outer(pos, inv).astype(np.float32)
+        c, s = np.cos(ang)[:, None, :], np.sin(ang)[:, None, :]
+        x1, x2 = x[..., :half], x[..., half:]
+        return np.concatenate([x1 * c - x2 * s, x1 * s + x2 * c], -1).astype(np.float32)
+
+    ids = np.arange(1000, 1000 + T)
+    pos = np.arange(T, dtype=np.float32)
+    x = w["model.embed_tokens.weight"][ids]
+    mask = np.tril(np.ones((T, T), dtype=bool))
+    for l in range(L):
+        p = f"model.layers.{l}."
+        h = rms(x, w[p + "input_layernorm.weight"])
+        q = (h @ w[p + "self_attn.q_proj.weight"].T).reshape(T, H, hd)
+        k = (h @ w[p + "self_attn.k_proj.weight"].T).reshape(T, KV, hd)
+        v = (h @ w[p + "self_attn.v_proj.weight"].T).reshape(T, KV, hd)
+        q, k = rope(q, pos), rope(k, pos)
+        k = np.repeat(k, H // KV, axis=1)
+        v = np.repeat(v, H // KV, axis=1)
+        att = np.einsum("thd,shd->hts", q, k) / math.sqrt(hd)
+        att = np.where(mask[None], att, -1e30)
+        att = np.exp(att - att.max(-1, keepdims=True))
+        att /= att.sum(-1, keepdims=True)
+        o = np.einsum("hts,shd->thd", att, v).reshape(T, d) @ w[p + "self_attn.o_proj.weight"].T
+        x = x + o
+        h = rms(x, w[p + "post_attention_layernorm.weight"])
+        g = h @ w[p + "mlp.gate_proj.weight"].T
+        u = h @ w[p + "mlp.up_proj.weight"].T
+        x = x + ((g / (1 + np.exp(-g))) * u) @ w[p + "mlp.down_proj.weight"].T
+    x = rms(x, w["model.norm.weight"]).astype(np.float32)
+    x.tofile(out_path)
+    print(f"{T} hidden states of {d} float32 values written to {out_path}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

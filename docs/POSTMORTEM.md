@@ -22,7 +22,7 @@ Hence the rule every header here follows: **order-preserving structures for magn
 
 ## 2. A one-stage bound that pruned nothing
 
-A Cauchy–Schwarz bound on the output-vocabulary projection, applied in one stage to `576`-dimensional embeddings, removed `0.0%` of the vocabulary rows: the embeddings are close to isotropic, so the bound is never tight enough. Centring on the mean and bounding in two stages repaired it (`48.98%` to `51.26%` of the multiply-accumulates skipped, with the argmax unchanged). That repair is the first row of the table of research results below; its bounds are still floating-point there, and the version being brought into this repository makes them exact.
+A Cauchy–Schwarz bound on the output-vocabulary projection, applied in one stage to `576`-dimensional embeddings, removed `0.0%` of the vocabulary rows: the embeddings are close to isotropic, so the bound is never tight enough. Centring on the mean and bounding in two stages repaired it (`48.98%` to `51.26%` of the multiply-accumulates skipped, with the argmax unchanged). That repair is now [`argmax_prescreen.h`](argmax_prescreen.md), with every bound rigorous.
 
 ## 3. Pairing normalization layers without names
 
@@ -42,17 +42,17 @@ Each figure is printed by the command named, on the machine you run it on.
 | :--- | :--- | :--- |
 | [`bf16_wind13.h`](bf16_wind13.md) | lossless bfloat16 rows at 13 bits a weight, each row at a fixed offset | `bf16wind inspect` on `SmolLM2-135M-Instruct`: all 204,672 rows fit, widest span 28, 13.0122 bits per weight, 0 bit errors; `make examples`: the 1 KiB accumulator's 64 bucket sums exact on 65 rows |
 | [`exact_dot_f40.h`](exact_dot_f40.md) | an exact dot product of bfloat16 weights and float32 inputs, the same in every column order | `make verify`: 24 of 24 orders bit-identical where float32 gives 0, 1 or 2 for an exact 2; `2^-41` recovered under cancellation; `make examples`: a row rounded wrongly until 2026-12-01, now right in nine stages |
+| [`argmax_prescreen.h`](argmax_prescreen.md) | the largest row of `W x` from part of the products, every bound rigorous | `tools/measure_argmax.c` on `SmolLM2-135M-Instruct`'s `49,152 × 576` output matrix: 47.29% of the products skipped, one row left to settle exactly; `make examples`: 300 of 300 inputs give the exact argmax over all rows |
 | [`bf16_secded_inplace.h`](bf16_secded_inplace.md) | single-error correction and double-error detection in the two lowest mantissa bits, no bytes added | `make examples`: 224 of 224 single faults repaired, 24,976 of 24,976 double faults flagged, 31,136 of 1,848,224 triple faults repaired wrongly (43,680 before the rectangle bit) |
 | [`mersenne_tess.h`](mersenne_tess.md) | finding which bytes of a large file changed | `make examples`: the composition law at 43 split points and three widths; width 7 below and 31 above, 100 of 100 flips held in 2,267 comparisons against 66,380 |
 | [`epoch_stream.h`](epoch_stream.md) | a byte stream that can be entered anywhere, at no cost in size | `make examples`: 256 different framed bytes in each of 65,536 states; a damaged byte spoils at most two decoded bytes |
 
 ## Measured in the research code, not yet in this repository
 
-These are the author's measurements with research code that is not extracted as standalone files. They are not re-run here, and a reader cannot run them from this repository. Bringing each in as one file that compiles and runs alone, with its own example, is open work; until then they carry no more than the record that they were measured.
+These are the author's measurements with research code that is not extracted as standalone files. A fifth, the exact output-vocabulary argmax (`48.98%` to `51.26%` of the products skipped in the research code, on hidden states from natural text), was brought in on 2026-12-02 as [`argmax_prescreen.h`](argmax_prescreen.md): its bounds in the research code were floating-point with a fixed slack of `1e-5`, which its example shows dropping the winning row, so it was rebuilt with every bound rigorous. They are not re-run here, and a reader cannot run them from this repository. Bringing each in as one file that compiles and runs alone, with its own example, is open work; until then they carry no more than the record that they were measured.
 
 | result | as measured | where it lives |
 | :--- | :--- | :--- |
-| exact output-vocabulary argmax with a two-stage mean-centred Cauchy–Schwarz prescreen | `48.98%` to `51.26%` of the multiply-accumulates skipped on `SmolLM2-135M-Instruct` (`d = 576`, vocabulary `49,152`), 7 to 207 rows surviving, the argmax unchanged | the research tree's model interlay; its bounds there are floating-point with a small slack, so "certified" needs exact bounds before it ships |
 | an interval-certified GEMV | `63.0%` of tiers skipped with the argmax unchanged | the research tree's fold directory |
 | an ARM64 float-cast kernel in one 128-byte instruction-cache line | 31 instructions in 124 bytes; `0.169 ns` a word against `0.3253` for Apple Accelerate on one core (1.92×), over all 211 2D tensors of `SmolLM2-135M` | the research tree's fold directory (assembly) |
 | SECDED healing of quantization scales | 6 injected NaNs healed to 0 in 1.1–1.9 ms in `DeepSeek-V2-Lite` layer 12; 4 tampered partner parities caught | the research tree's model interlay |

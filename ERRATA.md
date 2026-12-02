@@ -4,14 +4,14 @@
 
 **This is the author's own list of what is wrong with this repository.** It is here on purpose. A gap you can read is something you can use; a gap you have to discover is something that wasted your time.
 
-Five small, self-contained C files. Each one does a specific job on the weights of a real machine-learning model, and each ships with the measurement that shows it works and with the attempts that failed.
+Six small, self-contained C files. Each one does a specific job on the weights of a real machine-learning model, and each ships with a program that checks what its page says, beside the attempts that failed.
 
 ---
 
 | | |
 | :--- | :--- |
 | **Where you are** | `ERRATA.md` in the **Kernels** repository |
-| **What this repository claims** | Five single-header C99 kernels, each with a program that checks what its page says, and figures measured on live model checkpoints where the front page says so, with the refutations shipped beside the results. |
+| **What this repository claims** | Six single-header C99 kernels, each with a program that checks what its page says, and figures measured on live model checkpoints where the front page says so, with the refutations shipped beside the results. |
 | **Start here instead** | [`README.md`](README.md) — the five kernels and what each one measures |
 | **What is proved and what is open** | [`OPEN_STATEMENTS.md`](OPEN_STATEMENTS.md) |
 | **How to report something** | [`OUTSIDE_REPORTS.md`](OUTSIDE_REPORTS.md) |
@@ -46,7 +46,7 @@ A **withdrawn** entry is one the author filed and then took back, because the de
 
 **How it is known.** Read both modules 2026-11-29; neither is separable without a real extraction
 
-**The fix.** Scoped OUT of v0.1 and named as not-shipped in the kernels README under 'Related, and not claimed here', with their conditions. They are the subject of the write-up and cited there. The extraction is the next kernels unit: each must become a single file that compiles and runs alone, like the five that did ship.
+**The fix.** Scoped OUT of v0.1 and named as not-shipped in the kernels README under 'Related, and not claimed here', with their conditions. They are the subject of the write-up and cited there. The extraction is the next kernels unit: each must become a single file that compiles and runs alone, like the five that did ship. PROGRESS 2026-12-02: the output-vocabulary prescreen is extracted and shipped as include/argmax_prescreen.h with its example, page and measurement tool, and rebuilt with rigorous bounds; the interval-certified GEMV remains to extract.
 
 ### `L70` — accountability
 

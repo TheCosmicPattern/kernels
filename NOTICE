@@ -20,12 +20,14 @@ or third-party patent monopolization. This covers in particular what is disclose
     partner-CRC8 check;
   - order-carrying rotation hash pyramids over Mersenne widths for divide-free
     and multiply-free shard tamper localization;
-  - bijective [8,4,4] framing of a byte stream with a two-byte entry state.
+  - bijective [8,4,4] framing of a byte stream with a two-byte entry state;
+  - two-stage mean-centered Cauchy-Schwarz prescreening of the rows that can
+    be the argmax of a matrix-vector product, with rigorous rounding bounds and
+    exact settlement of the survivors.
 
-Other methods of the same body of work (gap-space repacking, two-stage
-mean-centered output-vocabulary prescreening, parity-folded rotary position
-indexing) are not disclosed in this repository and are not covered by this
-notice here.
+Other methods of the same body of work (gap-space repacking, parity-folded
+rotary position indexing) are not disclosed in this repository and are not
+covered by this notice here.
 
 Under Section 3 of the Apache License 2.0, any patent license granted
 hereunder terminates automatically for any entity that initiates patent

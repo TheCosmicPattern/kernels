@@ -1,20 +1,24 @@
 cff-version: 1.2.0
 message: "If you use these kernels, codecs or measurements in research or engineering work, cite using the metadata below."
 type: software
-title: "Exact Arithmetic Kernels for Neural Network Weights: Lossless bfloat16 Winding, Drift-Free Dot Products, and Zero-Overhead ECC"
+title: "Exact Arithmetic Kernels for Neural Network Weights: Lossless bfloat16 Winding, Drift-Free Dot Products, Zero-Overhead ECC, and an Exact Argmax Prescreen"
 abstract: >-
   Zero-dependency single-header C99 files for neural network weight
   storage and arithmetic, each with a runnable example that checks its
   behaviour, and measured on publicly distributed checkpoints against named
   baselines. Lossless bfloat16 row winding reaches
-  13.01 bits per weight with O(1) row mmap and zero bit errors, against 12.80
-  for zlib -9 and 11.98 for lzma. A multi-stage carry-save integer dot product
+  13.01 bits per weight with O(1) row mmap and zero bit errors on the whole
+  of SmolLM2-135M-Instruct, against 12.71 for zlib -9 and 11.34 for lzma on
+  the same tensors. A multi-stage carry-save integer dot product
   shows zero summation drift across every column permutation, where FP32
   multiply-accumulate drifts by up to 2.0, and recovers exact results under
   catastrophic cancellation across 200 octaves. A GF(16) cubic
   single-error-correcting double-error-detecting code carried in the two
   lowest mantissa bits of each weight repairs corruption at zero extra storage
-  bytes, at the cost of those two bits. The repository
+  bytes, at the cost of those two bits. A mean-centred Cauchy-Schwarz
+  prescreen with rigorous bounds finds the exact argmax of the output
+  projection of SmolLM2-135M-Instruct while skipping 47 percent of its
+  products. The repository
   also publishes its refutations: snapping bfloat16 mantissas to a [7,4,3]
   Hamming code destroys the model, because an unordered code metric is blind to
   positional bit significance.

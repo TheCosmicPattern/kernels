@@ -1,0 +1,158 @@
+/*
+ * argmax_prescreen_example.c -- the smallest program that uses
+ * argmax_prescreen.h, with exact_dot_f40.h to settle what it keeps, and the
+ * run behind every line of docs/argmax_prescreen.md.
+ *
+ *   cc -std=c99 -O2 -Wall -Wextra -Werror -Iinclude -o argmax_prescreen_example \
+ *      examples/argmax_prescreen_example.c && ./argmax_prescreen_example
+ *
+ * A 4096 x 256 bfloat16 matrix is built the way an embedding is shaped: every
+ * row a shared vector plus its own smaller part. For 300 inputs the prescreen
+ * keeps a few rows; those are settled exactly, and the answer is compared with
+ * the exact argmax over all 4096 rows. Then the edges: exact ties, an input
+ * with zeros, a refused infinity, and the research version's rule (float32
+ * sums, a fixed slack of 1e-5) on a matrix where that slack is too small. It
+ * exits 0 only if every line holds.
+ */
+#include <stdio.h>
+#include <string.h>
+
+#include "argmax_prescreen.h"
+#include "exact_dot_f40.h"
+
+enum { V = 4096, D = 256, QUERIES = 300, K1 = 113, K2 = 172 };   /* 44% and 67% of D, as in the research version */
+
+static uint64_t state = 0x9E3779B97F4A7C15ULL;
+static uint64_t next(void) { state ^= state << 13; state ^= state >> 7; state ^= state << 17; return state; }
+static double unit(void) { return (double)(next() >> 11) * (1.0 / 9007199254740992.0) * 2.0 - 1.0; }
+
+static uint16_t to_bf16(float f) {            /* round to nearest even */
+    uint32_t u; memcpy(&u, &f, 4);
+    u += 0x7FFFu + ((u >> 16) & 1u);
+    return (uint16_t)(u >> 16);
+}
+static uint32_t f32_bits(float f) { uint32_t u; memcpy(&u, &f, 4); return u; }
+
+static uint16_t W[V * D];
+static double mean[D], cn2[V], wn[V], xd[D], p[V], rem[V];
+static size_t ord[D];
+static uint32_t cand[V];
+static exact_dot_scratch_t S;
+static exact_f40_t X[D];
+
+static int line(int ok, const char *what) { printf("  %s  %s\n", ok ? "ok    " : "BROKEN", what); return ok; }
+
+/* -1 if a < b, 0 if equal, 1 if greater, for two exact results. */
+static int cmp_f40(exact_f40_t a, exact_f40_t b) {
+    double da, db; uint64_t ba = exact_f40_to_f64_bits(a), bb = exact_f40_to_f64_bits(b);
+    memcpy(&da, &ba, 8); memcpy(&db, &bb, 8);
+    return (da > db) - (da < db);                 /* 40-bit significands are exact in a double */
+}
+
+/* The exact argmax over the given rows (all rows if rows == NULL); ties go to the lowest index. */
+static size_t exact_argmax(const uint32_t *rows, size_t n) {
+    size_t best = 0; exact_f40_t bv = { 0, 0 };
+    for (size_t t = 0; t < n; ++t) {
+        size_t v = rows ? rows[t] : t;
+        exact_f40_t r = exact_dot_bf16_f40(W + v * D, X, D, &S, NULL);
+        if (t == 0 || cmp_f40(r, bv) > 0 || (cmp_f40(r, bv) == 0 && v < best)) { bv = r; best = v; }
+    }
+    return best;
+}
+
+static void make_matrix(double common_scale, double own_scale) {
+    double shared[D];
+    for (int j = 0; j < D; ++j) shared[j] = unit() * common_scale;
+    for (int v = 0; v < V; ++v)
+        for (int j = 0; j < D; ++j) W[v * D + j] = to_bf16((float)(shared[j] + unit() * own_scale));
+}
+
+int main(void) {
+    int all = 1;
+    apre_table_t T;
+    float x[D];
+
+    /* ---- the prescreen against the exact argmax over every row --------------- */
+    make_matrix(0.05, 0.02);
+    all &= line(apre_prepare(&T, W, V, D, mean, cn2, wn) == APRE_OK, "a 4096 x 256 matrix prepared");
+    int agree = 0; size_t s1_sum = 0, s2_sum = 0, s3_sum = 0, s3_max = 0; uint64_t macs = 0, full = 0;
+    for (int q = 0; q < QUERIES; ++q) {
+        for (int j = 0; j < D; ++j) { double g = unit(); x[j] = (float)(g * g * g * 4.0); X[j] = exact_f40_from_f32_bits(f32_bits(x[j])); }
+        size_t n = 0; apre_stats_t st;
+        if (apre_screen(&T, x, K1, K2, xd, ord, p, rem, cand, &n, &st) != APRE_OK) { all = 0; break; }
+        size_t pick = exact_argmax(cand, n), truth = exact_argmax(NULL, V);
+        agree += (pick == truth);
+        s1_sum += st.stage1_survivors; s2_sum += st.stage2_survivors; s3_sum += n; if (n > s3_max) s3_max = n;
+        macs += st.macs_screen + (uint64_t)n * D; full += st.macs_full;
+    }
+    printf("%d inputs: the rows kept and settled exactly give the exact argmax over all %d rows %d times\n", QUERIES, V, agree);
+    printf("  rows kept on average: %zu after stage 1, %zu after stage 2, %zu after stage 3 (at most %zu), each then settled exactly; products of a weight and an input: %.2f%% of the full product\n",
+           s1_sum / QUERIES, s2_sum / QUERIES, s3_sum / QUERIES, s3_max, 100.0 * (double)macs / (double)full);
+    all &= line(agree == QUERIES, "the exact argmax is among the rows kept, every time, and settling them finds it");
+    all &= line(macs * 2 < full, "and finding it took under half the products of the full matrix-vector product");
+
+    /* ---- exact ties ---------------------------------------------------------- */
+    for (int j = 0; j < D; ++j) { double g = unit(); x[j] = (float)(g * g * g * 4.0); X[j] = exact_f40_from_f32_bits(f32_bits(x[j])); }
+    size_t truth = exact_argmax(NULL, V);
+    memcpy(W + 17 * D, W + truth * D, D * sizeof W[0]);              /* a second copy of the winning row */
+    memcpy(W + (V - 1) * D, W + truth * D, D * sizeof W[0]);         /* and a third */
+    apre_prepare(&T, W, V, D, mean, cn2, wn);
+    size_t n = 0; apre_screen(&T, x, K1, K2, xd, ord, p, rem, cand, &n, NULL);
+    int has[3] = { 0, 0, 0 };
+    for (size_t t = 0; t < n; ++t) { has[0] |= cand[t] == truth; has[1] |= cand[t] == 17; has[2] |= cand[t] == V - 1; }
+    all &= line(has[0] && has[1] && has[2], "three rows with exactly the same score are all kept; the caller chooses among equals");
+
+    /* ---- zeros in the input, and a refusal ------------------------------------ */
+    for (int j = 0; j < D; ++j) { x[j] = (j % 3 == 0) ? 0.0f : (float)unit(); X[j] = exact_f40_from_f32_bits(f32_bits(x[j])); }
+    apre_screen(&T, x, K1, K2, xd, ord, p, rem, cand, &n, NULL);
+    all &= line(exact_argmax(cand, n) == exact_argmax(NULL, V), "an input that is zero in a third of its places: still the exact argmax");
+    uint32_t inf = 0x7F800000u; memcpy(&x[5], &inf, 4);
+    all &= line(apre_screen(&T, x, K1, K2, xd, ord, p, rem, cand, &n, NULL) == APRE_ERR_NONFINITE,
+                "a float32 infinity in the input is refused");
+
+    /* ---- the research version's rule, on large scores ------------------------- */
+    /* Its bounds were float32 sums compared with a fixed slack of 1e-5. Here the
+     * rows agree exactly outside the K1 columns read first, so the
+     * Cauchy-Schwarz term is exactly zero and a bound is the score itself,
+     * summed in another order. Scores are near 2e3, where float32 rounding is
+     * about 1e-4, ten times the slack. */
+    {
+        double shared[D];
+        for (int j = 0; j < D; ++j) shared[j] = 4.0 + unit();
+        for (int v = 0; v < V; ++v)
+            for (int j = 0; j < D; ++j) W[v * D + j] = to_bf16((float)(shared[j] + (j < K1 ? 0.01 * unit() : 0.0)));
+    }
+    apre_prepare(&T, W, V, D, mean, cn2, wn);
+    int float_dropped = 0, ours_kept = 0;
+    for (int q = 0; q < 40; ++q) {
+        for (int j = 0; j < D; ++j) { x[j] = (float)((j < K1 ? 2.0 : 1.0) + 0.001 * unit()); X[j] = exact_f40_from_f32_bits(f32_bits(x[j])); }
+        truth = exact_argmax(NULL, V);
+        apre_screen(&T, x, K1, K2, xd, ord, p, rem, cand, &n, NULL);
+        for (size_t t = 0; t < n; ++t) if (cand[t] == truth) { ours_kept++; break; }
+        /* the float32 rule, on the same columns in the same order (ord, from the
+         * screen above): stage 1 sums, the leading row's full float32 score, and
+         * a row dropped when p1 + c + ||W_R - m_R|| ||x_R|| < best - 1e-5 */
+        static float pf[V], rf[V];
+        float pb = -1e30f; size_t b = 0;
+        for (int v = 0; v < V; ++v) {
+            float acc = 0.0f, r2 = 0.0f;
+            for (int i = 0; i < K1; ++i) { size_t j = ord[i]; acc += (float)apre_bf16(W[v * D + j]) * x[j]; }
+            for (int i = K1; i < D; ++i) { size_t j = ord[i]; float e = (float)apre_bf16(W[v * D + j]) - (float)mean[j]; r2 += e * e; }
+            pf[v] = acc; rf[v] = r2;
+            if (acc > pb) { pb = acc; b = (size_t)v; }
+        }
+        float best = 0.0f, cm = 0.0f, xr2 = 0.0f;
+        for (int j = 0; j < D; ++j) best += (float)apre_bf16(W[b * D + j]) * x[j];
+        for (int i = K1; i < D; ++i) { size_t j = ord[i]; cm += (float)mean[j] * x[j]; xr2 += x[j] * x[j]; }
+        float a = rf[truth] * xr2, sq = 0.0f;
+        if (a > 0.0f) { float r = a; for (int i = 0; i < 40; ++i) r = 0.5f * (r + a / r); sq = r; }
+        if (pf[truth] + cm + sq < best - 1e-5f) float_dropped++;
+    }
+    printf("40 inputs with scores near 2e3: this header kept the exact winner %d times; the float32 rule with slack 1e-5 dropped it %d times\n",
+           ours_kept, float_dropped);
+    all &= line(ours_kept == 40, "with rigorous bounds the winner is never dropped");
+    all &= line(float_dropped > 0, "with float32 bounds and a fixed slack it is: the slack is not a certificate");
+
+    printf("%s\n", all ? "PASS  every line above holds." : "FAIL  a line above is BROKEN.");
+    return all ? 0 : 1;
+}
