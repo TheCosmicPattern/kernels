@@ -16,7 +16,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Build the CLI and run every header's checks
         run: make verify
       - name: Prove each header compiles alone in an empty directory
@@ -27,7 +27,7 @@ jobs:
   no-binaries:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Reject tracked weights and compiled artifacts
         run: |
           set -e

@@ -23,6 +23,11 @@
  *
  * License: Apache-2.0
  */
+/* clock_gettime() is POSIX, not C99: ask for it before any header, or glibc
+ * under -std=c99 does not declare it. */
+#if !defined(_POSIX_C_SOURCE) && !defined(__APPLE__)
+#define _POSIX_C_SOURCE 199309L
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
