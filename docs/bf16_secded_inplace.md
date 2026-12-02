@@ -10,7 +10,7 @@ Everything this page says about the header's behaviour is a line printed by [`ex
 
 Weights are taken sixteen at a time, in pairs of blocks. For each block a 31-bit code is computed over the upper 14 bits of its sixteen weights — the sign, the whole exponent, and the top five mantissa bits — and written into the two lowest mantissa bits of the **other** block of the pair. Each block's code lives in its partner.
 
-Checking a block against the code its partner holds gives one of four answers: clean; one flipped bit, located and repaired; more than one, flagged and left alone; or the stored code itself is damaged, in which case the block is left alone.
+Checking a block against the code its partner holds gives one of four answers: clean; one flipped bit, located and repaired; a fault it cannot repair, flagged and left alone; or the stored code itself is damaged, in which case the block is left alone. Every two-bit fault is flagged. Some three-bit faults read as one flipped bit and are "repaired" wrongly; the run below counts them.
 
 ## Try it
 
@@ -36,12 +36,14 @@ single-bit faults in bits 15..2 of one block: 224 of 224 repaired exactly
   ok      every one of the 224 single-bit faults is located and repaired bit for bit
 two-bit faults in one block: 24976 pairs; 24976 flagged, 0 wrongly "repaired", 0 not noticed
   ok      all 24,976 two-bit faults are flagged and none is miscorrected
+three-bit faults in one block: 1848224 triples; 1804544 flagged, 43680 wrongly "repaired", 0 not noticed
+  ok      every three-bit fault is noticed, but 43,680 of them (two flips in one weight, one in another at a shared bit) are "repaired" wrongly
   ok      a flipped low bit is reported as a corrupt code for the partner block, and is not repaired
   ok      one fault in each block of a pair: both repaired
 PASS  every line above holds.
 ```
 
-The one-bit and two-bit lines are exhaustive for one block: every single fault and every pair of faults among its 224 protected bits, not a sample.
+The one-, two- and three-bit lines are exhaustive for one block: every single fault, every pair and every triple of faults among its 224 protected bits, not a sample.
 
 ## Use it
 
@@ -68,6 +70,7 @@ Each row is a line of the run above.
 | **The weights change** | Encoding rewrote 436 of 576 weights. A weight moves by at most 3 parts in 128 of its power of two: 2.34% at worst, 0.68% on average in this run. The upper 14 bits are never touched. | Decide whether your model tolerates that before using this. If the weights must stay bit-identical, this is the wrong header; [`bf16_wind13.h`](bf16_wind13.md) is lossless. |
 | **One flipped bit among the upper 14** | Located and repaired exactly, in all 224 positions of a block. | Nothing. |
 | **Two flipped bits in one block** | Flagged, in all 24,976 pairs. None is "repaired" into a third value and none passes as clean. | Reload the row. The header cannot repair it. |
+| **Three flipped bits in one block** | Every one of the 1,848,224 triples is noticed, but 43,680 of them (2.4%) are "repaired" wrongly: two flips in one weight and one in another at one of the same bit positions cancel to a single flipped bit in the code's parity word, and the decoder flips a bit in the second weight that was never damaged. The rest are flagged. | A repair is right whenever at most two bits of the block were damaged. Where three or more may be, as after a burst, confirm a repaired row against a good copy. |
 | **A flipped bit among the low two** | Those bits are the partner's code. The partner is then reported as having a corrupt code and is left alone; the flipped bit is **not** repaired, and that partner block is unprotected until the row is encoded again. | Treat a corrupt-code report as a reason to reload or re-encode. |
 | **A row whose length is not a multiple of 32** | Blocks are processed in pairs. The weights past the last full pair — 10 of 586 in the run — are neither changed nor protected. | Pad, or protect the remainder some other way. |
 | **One fault in each block of a pair** | Both are repaired. | Nothing. |

@@ -63,11 +63,11 @@ Each row is a line of the run above, except the last two, which are how the byte
 | **Byte order** | The 13-bit fields are written as a little-endian bit stream, one byte at a time. | Nothing: the bytes are the same on any host. |
 | **Compiler** | Under GCC and Clang, `bf16_wind13_row_bytes()` contains an empty inline-assembly statement that stops the optimiser turning its shifts back into a multiply. Other compilers skip it. | Nothing, unless your build forbids inline assembly. |
 
-The header also contains `bf16_wind13_accum_csa64()`, which adds a packed row into a 1,024-byte carry-save plane without unpacking it. It expects a per-column lookup table that the caller builds; [`exact_dot_f40.h`](exact_dot_f40.md) is the header that builds one.
+The header also contains `bf16_wind13_accum_csa64()`, which adds a packed row into a 1,024-byte carry-save plane without unpacking it. It expects a per-column lookup table that the caller builds, in the layout [`exact_dot_f40.h`](exact_dot_f40.md) builds in its own scratch area (`col_lut`, filled by `exact_col_build()`). Nothing in this repository calls `bf16_wind13_accum_csa64()`, and no check here exercises it, so treat it as unverified.
 
 ## What is checked
 
-`make verify` runs this header's suite in [`src/bf16wind.c`](../src/bf16wind.c) (`verify_wind13_suite`): every row of the matrix it is given is measured, packed and unpacked, and the bit errors and the rows that did not fit are counted; a four-weight row spanning 200 exponents must be refused; and the pack-and-unpack speed is timed. With no model file present it says so on its first line and runs on generated data.
+`make verify` runs this header's suite in [`src/bf16wind.c`](../src/bf16wind.c) (`verify_wind13_suite`): every row of the matrix it is given is measured, packed and unpacked, and the bit errors and the widest span are reported (a row that does not fit stops the suite with an error, rather than being counted); a four-weight row spanning 200 exponents must be refused; and the pack-and-unpack speed is timed. With no model file present it says so on its first line and runs on generated data.
 
 The figures on the front page — bits per weight, rows that did not fit, and the comparison with `zlib` and `lzma` — are for the model files named there. They are a measurement of those files, not a property of the format: a matrix with exact zeros scattered through it would show many rows that do not fit.
 

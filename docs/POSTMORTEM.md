@@ -1,43 +1,39 @@
-# Draft Essay (`F4-HONEST-POSTMORTEM`): What Actually Broke When We Put `[7,4,3]` Hamming Codes Inside Real BF16 Transformers — And What Survived
+# What broke on the way to these five headers
 
-> **Target Venues:** Hacker News, `r/MachineLearning`, `r/LocalLLaMA`, Engineering Blog, or ICML/NeurIPS *I Can't Believe It's Not Better (ICBINB)* Workshop.
-> **Rule:** Every failure and every survivor below comes from live runs on `SmolLM2-135M`, `SmolLM2-1.7B`, `Qwen3-0.6B-Q4`, and `DeepSeek-V2-Lite-16B-MoE` (`BENCHMARK_MATRIX.json`, `FIELD_NOTES_AND_IMPLICATIONS.md`, `bf16_wind13.h`). Zero hype, zero coined jargon, 100% reproducible.
+This page records the results that did not work, with the numbers they were measured at, because they are what decided the design of everything in this repository. Except where a section points to a program that ships here, the runs below are not in this repository: they were made with research code that is not extractable as standalone files, on the checkpoints named in the [README](../README.md#measurement-conditions). Where a figure can be checked against something you can run or read, the page says how; where it cannot, it says so.
 
----
+An earlier draft of this page, written before this repository was assembled, also listed what survived, with figures for each header. Several of those figures were wrong or were not reproducible from anything here (one said the error-correcting code sits in unused exponent slots; it sits in the two lowest mantissa bits). The surviving headers are now described only on the [front page](../README.md) and on their own pages under `docs/`, where every behaviour is a line printed by a program that ships.
 
-## 1. The Seductive Idea That Failed Spectacularly
+## 1. Hamming codes on mantissas
 
-IEEE-754 `bfloat16` has a **7-bit mantissa** (`0x00..0x7F`). The `[7,4,3]` Hamming code lives on **7 bits** and tiles all `128` bit patterns into `16` disjoint radius-1 spheres (4 bits per basin). On paper, snapping every 7-bit BF16 mantissa to its nearest `[7,4,3]` codeword looks like free 4-bit mantissa compression with built-in single-bit error structure.
+`bfloat16` has a 7-bit mantissa, and the `[7,4,3]` Hamming code tiles all 128 seven-bit patterns into 16 radius-1 spheres. Snapping each mantissa to its nearest codeword looks like free 4-bit mantissa compression with a single-bit error structure built in.
 
-**Then we ran it on a real 30-layer transformer (`SmolLM2-135M`). It blew up.**
-- Baseline BF16 perplexity on our eval split: **`188.54`**.
-- Snapping 7-bit mantissas to nearest `[7,4,3]` codewords (`basin_q4`): perplexity exploded to **`2,254.94`** (and **`16,051.88`** when applied to normalization weights).
-- **Why it broke (the exact math — `CARRIER_BIAS`):**
-  1. **Unordered Hamming distance is blind to positional bit significance.** In a 7-bit mantissa, flipping bit `0` changes a weight by $\pm 1/128 \approx 0.78\%$, whereas flipping bit `6` changes the weight by $\pm 64/128 = \pm 50\%$. Both have Hamming distance `1`, so `[7,4,3]` snapping happily throws away 50% of a weight's magnitude to save 1 bit of parity.
-  2. **The `0x7F -> 0x80` RMSNorm carry cliff:** In `SmolLM2-135M`, **`576 / 576`** RMSNorm weights sit directly on the `0x7F -> 0x80` 7-bit carry boundary (`~1.0`), where a single unordered bit flip jumps across the exponent boundary.
+Run on a 30-layer transformer (`SmolLM2-135M`), it destroyed the model:
 
-## 2. Three Other Clean Refutations Along the Way
+- perplexity on the evaluation split, unmodified: `188.54`;
+- with every mantissa snapped to its nearest codeword: `2,254.94`;
+- with the normalization weights snapped too: `16,051.88`.
 
-We logged every other failure honestly instead of hiding it:
-1. **Single-stage Cauchy–Schwarz L2 `lm_head` pre-screening (`0.0%` pruned):** On isotropic `d=576` embeddings, a naive L2 norm bound prunes **zero** vocabulary rows. *(Repaired with a 2-stage mean-centered cascade: `48.98%–51.26%` MAC skip with `100%` exact argmax.)*
-2. **Opaque tensor-name LayerNorm pairing (`28/30` layers, NOT `30/30`):** Attention residual-subspace pullback lifted blind norm identification from `25/30` to `28/30` layers, leaving `2` interior layers with near-symmetric norm profiles genuinely ambiguous without metadata.
-3. **Emergent 7-bit pyramid tamper localization (`92%`, NOT `100%`):** At the 7-bit top terminus of `rx_tessellate.h`, rare hash collisions leave **`23/25` (`92%`)** single-bit flips localized exactly (`262.4×` fewer comparisons than a flat scan on a real `SmolLM2` shard, `59.2` vs `15,547` comparisons).
+The reason is exact. A code that counts flipped bits does not know which bits matter. Flipping bit 0 of a mantissa moves a weight by `1/128` of its power of two (about `0.78%`); flipping bit 6 moves it by `64/128` (`50%`). Both are Hamming distance 1, so a radius-1 "correction" will throw away half a weight's magnitude to save one bit.
 
-## 3. What Actually Survived — And Why Each Survivor Obeys the Carrier Rule
+It is worse where a weight crosses a power of two. `0x3FFF` (`1.9921875`) and `0x4000` (`2.0`) are neighbours in value and 15 bits apart. In `SmolLM2-135M-Instruct`, 575 of the 576 weights of the final RMSNorm have exponent field `0x7F` or `0x80`: they lie on both sides of `2.0`, exactly where bit distance and distance in value disagree most. (This page and the front page said `576/576`, sitting at `~1.0`; read again from the checkpoint on 2026-12-02, it is 575, around `2.0`. Any copy of the checkpoint can be read to check it.)
 
-Once we stopped forcing Hamming codes onto ordered magnitudes and used **order-preserving structures for magnitudes** and **GF(2)/GF(16) algebra strictly for parity, framing, and bit-selective indexing**, five genuinely useful, zero-float / zero-multiply tools survived real-model testing:
+Hence the rule every header here follows: **order-preserving structures for magnitudes; finite-field parity only for framing, error isolation and bit-selective indexing.** Relative-exponent winding (`bf16_wind13.h`) and carry-save accumulation (`exact_dot_f40.h`) are on the magnitude side. The `GF(16)` cubic code (`bf16_secded_inplace.h`), the `[8,4,4]` stream framing (`epoch_stream.h`) and Mersenne rotation (`mersenne_tess.h`) are on the parity side; the code is written into the two bits of each weight whose change moves it least, and the page for that header says what even that costs.
 
-| Survivor | Where Algebra Matches the Data | Measured Result on Real Models |
-| :--- | :--- | :--- |
-| **`bf16_wind13.h`** (Lossless 13-bit BF16 row codec + Headerless Situational `NOT`-Space) | Ordered exponent span: `max_exp - min_exp <= 31` across 100% of trained BF16 rows (`224/256` buckets empty), while the mantissas each row or segment does **not** use define the gap space $y_x = y_0 + x + k_{\mathrm{NOTs}}(x)$ | `SmolLM2-1.7B` (`18.87 MB` slice): **`13.0139` bpw (`-18.66%` lossless, `0` outliers, `0` bit err) at `460.9 MB/s`** pack+unpack with $O(1)$ row `mmap` & `0 float / 0 mul / 0 div`; `HeaderlessExaptedRepacker` (`RB-8`) reaches **`3.48` bpw row-multiset / `4.50` bpw self-segmented `NOT`-space** with **`0` header bytes** and **`0` snaps** |
-| **`exact_dot_f40.h`** (Multi-stage carry-save F40 dot product) | Exact integer bit-alignment + residual carry-save + `(M, h, tau)` sticky tail trit + certified rounding early-exit | **`0.0` drift across all column permutations** (vs. FP32 `{0.0, 1.0, 2.0}`), exact `2^-41` recovery under catastrophic cancellation, exact across **`200` octaves + BF16 subnormal `2^-133`**, `0 float / 0 mul` |
-| **`bf16_secded_inplace.h`** (`GF(16)` cubic zero-byte ECC) | Parity/burst separation lives inside the `224` unused BF16 exponent slots (`(a+b+c)^3 + a^3 + b^3 + c^3 != 0`) + seed-`0xA5` CRC8 partner check | **`560/560` weight-3 burst separation, `0` extra storage bytes, `2.3 GB/s`**, `100K/100K` 1-bit repair, `100K/100K` 2-bit detection (`0` silent miscorrections); live `DeepSeek-V2-Lite-16B` Q4 scale heal recovered `6/6` injected NaNs to `0` output NaNs in `1.53 ms` |
-| **`mersenne_tess.h`** (Emergent shard tamper localizer) | Order-carrying `rotl_w(acc, 1) ^ x` algebra (`F(a\|\|b) = rotl(F(a), \|b\|) ^ F(b)`) | **`4,356.7×` fewer comparisons** than linear scan on a `10 MB` `SmolLM2-1.7B` shard (`103` comparisons to a 23-byte bracket at `522.1 MB/s`), zero mul/div |
-| **Parity-folded RoPE + ambient-complement KV (`B4`)** | 1-bit `WAY` parity $w_{\mathrm{WAY}} = k \mathbin{\&} 1$ + conjugate sine twist + cross-octave chirality 1-cocycle $\chi = (k_1 \oplus k_2)\mathbin{\&}1$ + discarded-LSE reverse Bayes ownership + ambient-key-sum subtraction (routing only on the part of each key that the ambient sum does not already carry) | **`0` OOD angles & `0` wall jumps to `131,072` tokens**, **`0.0` cross-wall tear (`8.88e-15`)** under $\chi$ (vs. `3.46..11.82` when tested in 1-aspect isolation!), **Rank-0 (`"falcon"`) recall on live `SmolLM2-135M` at `B = 16` (`368 KB` KV vs. `7.08 MB`)**, and **`6,144×` (`49,144 / 49,152` tokens evacuated)** `4096+` bidirectional `FOR <-> AFT` `NOT`-vacuum selectivity |
+## 2. A one-stage bound that pruned nothing
 
-## 4. The Two Takeaways Worth Stealing
+A Cauchy–Schwarz bound on the output-vocabulary projection, applied in one stage to `576`-dimensional embeddings, removed `0.0%` of the vocabulary rows: the embeddings are close to isotropic, so the bound is never tight enough. Centring on the mean and bounding in two stages repaired it (`48.98%` to `51.26%` of the multiply-accumulates skipped, with the argmax exact by certificate). That repair is one of the two results the front page lists as real and **not** in this repository.
 
-1. **Never project ordered magnitudes through an unordered code metric.** Keep ordered quantities on ordered carriers (relative exponent winding, carry-save accumulators, situational `NOT`-gap number-set spaces), and reserve finite-field parity (`[8,4,4]`, `GF(16)` cubics, Mersenne rotation) for framing, error isolation, and bit-selective indexing.
-2. **A component that fails in isolation can still be necessary — test the whole path.** Every one of our own cross-wall numbers says this. Folding the position index *alone* across the $L_0 = 2048$ wall leaves a dot-product tear of `3.46`–`11.82`; adding the one-bit chirality cocycle $\chi = (k_1 \oplus k_2)\mathbin{\&}1$ takes the same tear to `8.88e-15`. Subtracting the ambient key sum alone changes recall not at all; subtracting it *with* the folded index and the retained log-sum-exp ownership scalars takes recall to rank 0 at a 19x smaller KV cache. Single-stage Cauchy–Schwarz pruning removes `0.0%` of the vocabulary; the same bound after mean-centring, in two stages, removes `99.6%`–`99.98%` and skips half the multiply-accumulates with the argmax still exact by certificate.
+## 3. Pairing normalization layers without names
 
-   The practical form of this: **when an ablation shows a component does nothing, check whether you ablated it against the rest of the path or against a stub.** Four of the five survivors above were first measured as useless in one-aspect isolation. We nearly threw all four away.
+Identifying which normalization weights belong to which layer, from the tensors alone with their names hidden, reached `25` of `30` layers; adding the attention residual subspace raised it to `28` of `30`. It did not reach `30`: two interior layers have near-symmetric normalization profiles and are genuinely ambiguous without metadata.
+
+## 4. Stacked levels in the shard localizer
+
+The shard localizer folds a file at several widths and compares the folds level by level to find a changed byte. The draft reported that at width 7 the stacked levels localized `23` of `25` single flipped bits (`92%`), with a comparison count that came from a harness that is not in this repository and is withdrawn. The run that ships, `make examples`, measures it here: on a 256 KiB shard and 100 single flipped bits, stacked levels at width 7 **miss the flip in 14 of the 100 trials**; at width 31 they are always right and save almost nothing; the flat scan of one level always brackets it. See [`docs/mersenne_tess.md`](mersenne_tess.md).
+
+## What to take from it
+
+**Never measure ordered magnitudes with an unordered code metric.** Keep ordered quantities on ordered carriers and give finite-field parity the jobs that do not care about order.
+
+**A component that does nothing alone may still be needed.** The one-stage bound in section 2 pruned nothing; the same bound inside a two-stage cascade skips half the work. When an ablation shows a part doing nothing, check whether it was removed from the whole path or from a stub. (The draft supported this with further figures from key-value-cache experiments; those are not in this repository and are left to the write-up.)

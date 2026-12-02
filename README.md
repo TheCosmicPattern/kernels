@@ -16,10 +16,16 @@ into your project and it works.
 
 No dependencies. No build system required. No model weights distributed.
 
+## Verify
+
 ```bash
 make verify        # build the CLI and run every header's own checks
 make standalone    # prove each header compiles alone in an empty directory
+make examples      # build and run the smallest program that uses each header
 ```
+
+Each command exits non-zero if anything it checks stops holding. They need a C99
+compiler and nothing else, and together take a few seconds.
 
 ---
 
@@ -29,14 +35,16 @@ make standalone    # prove each header compiles alone in an empty directory
 | :--- | :--- | :--- |
 | [`bf16_wind13.h`](include/bf16_wind13.h) | lossless `bfloat16` row storage by relative-exponent winding, with `O(1)` row access | **`13.01` bits/weight**, `0` outliers, `0` bit errors, `937 B` row stride, `355`–`447 MB/s` pack+unpack over five runs of `make verify` on `2026-12-01` with other work running on the machine (an earlier run recorded `1156 MB/s`; it was not reproduced that day) — against `zlib -9` at `12.80` and `lzma` at `11.98`, both of which lose random access |
 | [`exact_dot_f40.h`](include/exact_dot_f40.h) | multi-stage carry-save integer dot product with a sticky tail and certified-rounding early exit | **`0.0` drift across all `24` column permutations** (FP32 MAC drifts up to `2.0`); exact `2^-41` recovery under catastrophic cancellation; exact across `200` octaves including the `bfloat16` subnormal `2^-133` |
-| [`bf16_secded_inplace.h`](include/bf16_secded_inplace.h) | single-error-correcting, double-error-detecting code carried **in the two lowest mantissa bits of every weight**: no bytes are added, and the weights change | **`0` extra storage bytes**, at the cost of two mantissa bits per weight (mean change `0.68%`, largest `2.34%`, in the run of `make examples`); `560/560` weight-3 burst separation; `10000/10000` 1-bit repairs; `10000/10000` 2-bit detections with **`0` silent miscorrections** |
+| [`bf16_secded_inplace.h`](include/bf16_secded_inplace.h) | single-error-correcting, double-error-detecting code carried **in the two lowest mantissa bits of every weight**: no bytes are added, and the weights change | **`0` extra storage bytes**, at the cost of two mantissa bits per weight (mean change `0.68%`, largest `2.34%`, in the run of `make examples`); `560/560` weight-3 burst separation; `10000/10000` 1-bit repairs; `10000/10000` 2-bit detections with **`0` silent miscorrections**; beyond two bits it is not a guarantee: of all `1,848,224` three-bit faults in a block, `43,680` are "repaired" wrongly (in `make examples`) |
 | [`mersenne_tess.h`](include/mersenne_tess.h) | locate which bytes of a large shard changed, divide-free and multiply-free | exact `F(a‖b) = rotl(F(a), \|b\|) ⊕ F(b)` across a `294,912`-byte split. In `make examples`, on a 256 KiB shard and 100 single flipped bits: the flat scan of one level of spans brackets the flip every time; stacked levels at width 7 take 2,615 comparisons on average against 66,380 and **miss the flip in 14 of 100 trials**; at width 31 they are always right and save almost nothing. An earlier figure here (`103` comparisons against `15,547` on a 10 MB model file) came from a harness that is not in this repository and is withdrawn until a command reproduces it |
-| [`epoch_stream.h`](include/epoch_stream.h) | framing and resynchronisation for a byte stream, with `O(1)` 2-byte seek | **`1.000×`** — bijective, so framing costs nothing; `15/15` frame slips detected |
+| [`epoch_stream.h`](include/epoch_stream.h) | framing for a byte stream that can be entered anywhere from a saved 2-byte state | **`1.000×`** — bijective, so framing costs nothing; damage stays local (a changed byte spoils one or two decoded bytes, a lost one at most one) but is **not detected**; `15/15` non-zero section shifts reported by its three-way split |
 
-`make verify` prints, on your machine: the bits per weight, the rows that did not
-fit, the row stride and the pack speed; the permutation, cancellation and
+`make verify` prints, on your machine: the bits per weight, the widest row
+span (a row that does not fit stops it with an error), the row stride and the
+pack speed; the permutation, cancellation and
 200-octave results; all four error-correction counts; the composition law
-across the 294,912-byte split; and the framing ratio and frame-slip count. If
+across the 294,912-byte split; and the framing round trip and the split's
+section-shift count. If
 one of those does not reproduce, that is the bug report this repository most
 wants.
 
@@ -64,7 +72,7 @@ keyed MAC. See [`SECURITY.md`](SECURITY.md).
 
 ## What broke on the way here
 
-Three results that did not work are published alongside the five that did, in
+Four results that did not work are published alongside the five that did, in
 [`docs/POSTMORTEM.md`](docs/POSTMORTEM.md). They are not a disclaimer; they are
 the reason the numbers above are believable.
 
@@ -78,19 +86,24 @@ The reason is exact and it is the design rule for everything in this repository:
 an unordered code metric is blind to positional bit significance. Flipping bit 0
 of a mantissa moves a weight by `1/128 ≈ 0.78%`. Flipping bit 6 moves it by
 `64/128 = 50%`. **Both are Hamming distance 1.** So a radius-1 "correction" will
-cheerfully throw away half a weight's magnitude to save one bit of parity. And in
-the model measured, `576/576` RMSNorm weights sit directly on the `0x7F → 0x80`
-carry boundary, which is the worst possible place for an unordered move.
+cheerfully throw away half a weight's magnitude to save one bit of parity. It is
+worst where a weight crosses a power of two: `0x3FFF` (`1.9921875`) and `0x4000`
+(`2.0`) are neighbours in value and 15 bits apart, and in `SmolLM2-135M-Instruct`
+575 of the 576 weights of the final RMSNorm lie on the two sides of `2.0`
+(exponent field `0x7F` or `0x80`). Until `2026-12-02` this paragraph said
+`576/576`; read again from the checkpoint, it is 575.
 
 Hence the rule: **order-preserving structures for magnitudes; finite-field parity
 only for framing, error isolation and bit-selective indexing.** Relative-exponent
 winding and carry-save accumulation are on the magnitude side. `GF(16)` cubics,
 `[8,4,4]` framing and Mersenne rotation are on the parity side. Nothing crosses.
 
-The other two refutations: single-stage Cauchy–Schwarz output-vocabulary pruning
+Two other refutations: single-stage Cauchy–Schwarz output-vocabulary pruning
 removed `0.0%` of rows (the repair was a two-stage mean-centered cascade), and
 blind layer-norm pairing reaches `28/30` layers, not `30/30` — two interior
-layers are genuinely ambiguous without metadata.
+layers are genuinely ambiguous without metadata. The fourth is in the table
+above: the shard localizer's stacked levels at width 7 miss a flipped bit in
+14 of 100 trials.
 
 ---
 

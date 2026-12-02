@@ -3,9 +3,10 @@ message: "If you use these kernels, codecs or measurements in research or engine
 type: software
 title: "Exact Arithmetic Kernels for Neural Network Weights: Lossless bfloat16 Winding, Drift-Free Dot Products, and Zero-Overhead ECC"
 abstract: >-
-  Zero-dependency C99 headers and standard-library Python for neural network
-  weight storage and arithmetic, each measured on publicly distributed
-  checkpoints against a named baseline. Lossless bfloat16 row winding reaches
+  Zero-dependency single-header C99 files for neural network weight
+  storage and arithmetic, each with a runnable example that checks its
+  behaviour, and measured on publicly distributed checkpoints against named
+  baselines. Lossless bfloat16 row winding reaches
   13.01 bits per weight with O(1) row mmap and zero bit errors, against 12.80
   for zlib -9 and 11.98 for lzma. A multi-stage carry-save integer dot product
   shows zero summation drift across every column permutation, where FP32
@@ -13,16 +14,15 @@ abstract: >-
   catastrophic cancellation across 200 octaves. A GF(16) cubic
   single-error-correcting double-error-detecting code carried in the two
   lowest mantissa bits of each weight repairs corruption at zero extra storage
-  bytes, at the cost of those two bits, verified live
-  by healing injected NaNs in a 16B-parameter mixture-of-experts checkpoint. The repository
+  bytes, at the cost of those two bits. The repository
   also publishes its refutations: snapping bfloat16 mantissas to a [7,4,3]
   Hamming code destroys the model, because an unordered code metric is blind to
   positional bit significance.
 authors:
   - name: "TheCosmicPattern"
 license: "Apache-2.0"
-version: "1.0.0"
-date-released: "2026-11-29"
+version: "0.1.0"
+date-released: "2026-12-02"
 repository-code: "https://github.com/TheCosmicPattern/kernels"
 url: "https://github.com/TheCosmicPattern"
 keywords:
@@ -30,7 +30,4 @@ keywords:
   - "lossless compression"
   - "exact arithmetic"
   - "error correcting codes"
-  - "neural network quantization"
-  - "ARM64"
   - "safetensors"
-  - "rotary position embedding"

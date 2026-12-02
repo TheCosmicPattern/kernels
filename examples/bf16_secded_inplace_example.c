@@ -7,7 +7,7 @@
  *      examples/bf16_secded_inplace_example.c && ./bf16_secded_inplace_example
  *
  * It protects a row of bfloat16 weights in place, then damages it every way
- * one or two bits can be damaged inside one 16-weight block and counts what
+ * one, two or three bits can be damaged inside one 16-weight block and counts what
  * the header does with each. It also measures what protection costs: the
  * code is stored in the two lowest mantissa bits of every weight, so
  * encoding changes the weights. It exits 0 only if every line holds.
@@ -98,6 +98,28 @@ int main(void) {
            pairs, detected, miscorrected, missed);
     all &= line(pairs == 24976 && detected == pairs,
                 "all 24,976 two-bit faults are flagged and none is miscorrected");
+
+    /* ---- Every three-bit fault in the protected bits of one block ---------- */
+    /* Beyond two bits the code no longer guarantees detection. Two flips in one
+     * weight and one in another weight at one of the same bit positions cancel
+     * to a single flipped bit in the parity word, with odd parity at the second
+     * weight: the decoder then "repairs" a bit there that was never flipped. */
+    long triples = 0, t_flagged = 0, t_wrong = 0, t_missed = 0;
+    for (int p = 0; p < 224; ++p) for (int q = p + 1; q < 224; ++q) for (int r = q + 1; r < 224; ++r) {
+        memcpy(work, row, 64 * sizeof work[0]);
+        work[32 + p / 14] ^= (uint16_t)(1u << (2 + p % 14));
+        work[32 + q / 14] ^= (uint16_t)(1u << (2 + q % 14));
+        work[32 + r / 14] ^= (uint16_t)(1u << (2 + r % 14));
+        bf16_ecc_status_t s = bf16_ecc_heal_block(&work[32], &work[48], NULL, NULL);
+        triples++;
+        if (s == BF16_ECC_MULTI_DETECTED) t_flagged++;
+        else if (s == BF16_ECC_REPAIRED) t_wrong++;
+        else t_missed++;
+    }
+    printf("three-bit faults in one block: %ld triples; %ld flagged, %ld wrongly \"repaired\", %ld not noticed\n",
+           triples, t_flagged, t_wrong, t_missed);
+    all &= line(triples == 1848224 && t_missed == 0 && t_wrong == 43680 && t_flagged + t_wrong == triples,
+                "every three-bit fault is noticed, but 43,680 of them (two flips in one weight, one in another at a shared bit) are \"repaired\" wrongly");
 
     /* ---- A fault in the two low bits, where the partner's code lives -------- */
     memcpy(work, row, sizeof work);

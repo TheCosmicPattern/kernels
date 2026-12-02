@@ -1,21 +1,18 @@
 /*
- * bf16wind.c — Turnkey CLI & 1-Command Reproducibility Suite for Spear 2
- *              (bf16_wind13.h + exact_dot_f40.h + bf16_secded_inplace.h +
- *               mersenne_tess.h + epoch_stream.h)
+ * bf16wind.c — one program, with no dependencies, that runs the checks of all
+ *              five headers (bf16_wind13.h + exact_dot_f40.h +
+ *              bf16_secded_inplace.h + mersenne_tess.h + epoch_stream.h)
  *
- * Build (zero dependencies, C99):
- *   clang -std=c99 -O3 -Wall -Wextra -Werror bf16wind.c -o bf16wind
+ * Build (zero dependencies, C99), from the repository's top directory:
+ *   cc -std=c99 -O3 -Wall -Wextra -Werror -Iinclude -o bf16wind src/bf16wind.c
  *
  * Commands:
  *   ./bf16wind verify [path/to/model.safetensors]
- *       Runs the complete 5-header, 6-aspect Scene Equipoise & Failing-Twin
- *       verification suite (and benchmarks live .safetensors BF16 weights when
- *       a path is supplied or SmolLM2 is present on disk).
- *
- *   ./bf16wind inspect <path/to/model.safetensors>
- *       Audits every 2D BF16 row in a .safetensors file for 32-octave winding
- *       eligibility (max_exp - min_exp <= 31), reporting total BF16 bytes,
- *       packed .bf16w13 bytes, exact bits/weight, and outlier row count.
+ *       Runs every header's checks, each beside a case that must fail (a row
+ *       that must be refused, a fault that must be flagged), on 256 x 576
+ *       bfloat16 weights: the first ones in the tensor data of the file given,
+ *       or of models/SmolLM2-135M-Instruct/model.safetensors when that is
+ *       present, or else generated ones. Its first line says which.
  *
  *   ./bf16wind pack <in_bf16.bin> <out.bf16w13> <rows> <cols>
  *       Losslessly packs a raw BF16 matrix (rows x cols) into fixed-stride
@@ -54,10 +51,10 @@ static uint64_t prng_next(uint64_t *state) {
 }
 
 /* ============================================================================
- * 1. Verify bf16_wind13.h (Lossless 13-bpw Row Winding + 1 KiB CSA + Failing Twin)
+ * 1. Verify bf16_wind13.h (Lossless 13-bpw Row Winding + Failing Twin)
  * ============================================================================ */
 static int verify_wind13_suite(const uint16_t *live_bf16, size_t n_rows, size_t K) {
-    printf("=== [1/5] bf16_wind13.h : Lossless 13-Bit BF16 Row Winding & 1 KiB CSA ===\n");
+    printf("=== [1/5] bf16_wind13.h : Lossless 13-Bit BF16 Row Winding ===\n");
     size_t row_pbytes = bf16_wind13_row_bytes(K);
     uint8_t *packed = (uint8_t *)malloc(n_rows * row_pbytes);
     uint16_t *unpacked = (uint16_t *)malloc(K * sizeof(uint16_t));
@@ -361,7 +358,7 @@ static int verify_tess_and_epoch_suite(const uint8_t *shard_bytes, size_t n_byte
     printf("  mersenne_tess F(a||b) Law    : EXACT across %zu-byte split (w=31)\n", n_bytes);
     printf("  epoch_stream 1.000x Bijection: %s (%zu bytes, %zu natural pins = %.2f%%)\n",
            rt_ok ? "EXACT" : "FAIL", test_len, pins, 100.0 * (double)pins / (double)test_len);
-    printf("  Section-slip guard           : %zu/15 nonzero frame slips detected (parity closes to the full mask)\n\n",
+    printf("  Section-shift split          : %zu/15 non-zero shifts reported by epoch_lens_split (parts XOR back to the byte)\n\n",
            slips_caught);
 
     free(framed);
@@ -382,14 +379,24 @@ int main(int argc, char **argv) {
         if (!buf) return 1;
 
         FILE *f = fopen(st_path, "rb");
+        int loaded = 0;
         if (f) {
-            /* Skip 64 KB header area into raw BF16 weight payload */
-            fseek(f, 65536L, SEEK_SET);
-            size_t got = fread(buf, sizeof(uint16_t), n_rows * K, f);
-            fclose(f);
-            if (got == n_rows * K) {
-                printf("[Source] Loaded live BF16 weights from %s (%zu x %zu)\n\n", st_path, n_rows, K);
+            /* A .safetensors file opens with the length of its JSON header, an
+             * 8-byte little-endian integer; the tensor data starts right after
+             * the header. The first 256 x 576 weights there are read as they lie
+             * (in SmolLM2-135M-Instruct, the first 256 rows of the token
+             * embedding), in this host's byte order. */
+            unsigned char len8[8];
+            if (fread(len8, 1u, 8u, f) == 8u) {
+                uint64_t hlen = 0u;
+                for (int i = 7; i >= 0; --i) hlen = (hlen << 8) | len8[i];
+                if (hlen < 100000000u && fseek(f, (long)(8u + hlen), SEEK_SET) == 0
+                        && fread(buf, sizeof(uint16_t), n_rows * K, f) == n_rows * K) loaded = 1;
             }
+            fclose(f);
+        }
+        if (loaded) {
+            printf("[Source] Loaded live BF16 weights from %s (%zu x %zu)\n\n", st_path, n_rows, K);
         } else {
             /* Deterministic fallback realistic BF16 rows (exponents in 118..128) */
             uint64_t rng = 0x123456789ABCDEF0ULL;

@@ -2,45 +2,47 @@
 
 ## Execution & threat model
 
-- **Dependencies.** The Python modules run on the standard library alone. The
-  C kernels build with `clang -std=c99` or `gcc`; nothing links a third-party
-  library.
+- **Dependencies.** The headers include `<stddef.h>` and `<stdint.h>` only.
+  `src/bf16wind.c` and the examples add the C standard library for printing,
+  timing and reading a file. Nothing links a third-party library.
 - **No model weights are distributed.** This repository contains no checkpoint
-  data (see `.gitignore` and `NOTICE`). The reported measurements were taken
-  against publicly distributed checkpoints obtained separately under their own
-  licences.
-- **Checkpoints are untrusted input.** The `.safetensors` readers here parse a
-  JSON header and then `mmap` raw tensor bytes. Treat any checkpoint you did
-  not produce as untrusted data: a hostile header can declare shapes, dtypes
-  and byte ranges that do not match the file. The readers bound every offset
-  against the file length before dereferencing it; if you find a path that does
-  not, that is a bug worth reporting (see below).
-- **Deterministic local computation.** No module opens a socket, interpolates a
-  shell command, calls `eval`/`exec` on untrusted input, or unpickles data.
-- **Compiled artifacts are not committed.** Shared libraries are built from the
-  `.S` and `.c` sources in CI; checksums are published with each release. Do not
-  trust a prebuilt binary that does not match a published checksum.
+  data (see `.gitignore` and `NOTICE`). The measurements on the front page were
+  taken against publicly distributed checkpoints obtained separately under
+  their own licences.
+- **Checkpoints are untrusted input.** `bf16wind verify` reads a
+  `.safetensors` file's first eight bytes as the length of its header, skips
+  the header without parsing it, and reads `256 × 576` weights after it. A
+  header length over 100,000,000 bytes, a failed seek or a short read makes it
+  use generated weights instead and say so on its first line. Nothing else in
+  the repository reads a file except `bf16wind pack` and `unpack`, which read
+  the raw files they are given. If you find a read that is not bounded, that is
+  a bug worth reporting (see below).
+- **Deterministic local computation.** Nothing here opens a socket, runs a
+  shell command or loads code at run time.
+- **Compiled artifacts are not committed.** CI builds from source and runs the
+  checks; the tree holds source only.
 
 ## The error-correction code is not a security mechanism
 
-`bf16_secded_inplace.h` and the `GF(16)` cubic check detect and repair **random
-bit corruption** — bit rot, a bad DMA, a truncated download — and will catch a
-careless edit. They are **not** cryptographic. They have no key, they are not
-collision-resistant, and an adversary who can write to a file can recompute
-them. The same applies to the `mersenne_tess.h` rotation-hash pyramid: it is an
-algebraic bit-rot and tamper *localizer*, not a MAC and not a Merkle tree. If
-you need integrity against an adversary, use a keyed MAC or a signature.
+`bf16_secded_inplace.h` detects and repairs **random bit corruption** — bit
+rot, a bad DMA, a truncated download — and will catch a careless edit. It is
+**not** cryptographic. It has no key, it is not collision-resistant, and an
+adversary who can write to a file can recompute it. Its page says what it does
+beyond two flipped bits in a block. The same applies to the `mersenne_tess.h`
+shard localizer: it locates accidental change, and is not a MAC and not a
+Merkle tree. If you need integrity against an adversary, use a keyed MAC or a
+signature.
 
 ## Reporting
 
-For an out-of-bounds read on a malformed checkpoint header, an
-algorithmic-complexity denial of service, or a CI workflow misconfiguration,
-use **GitHub Private Vulnerability Reporting** rather than a public issue.
-Include the minimal malformed file (or a script that generates it) and your
-compiler and Python versions.
+For an out-of-bounds read on a malformed file, an algorithmic-complexity
+denial of service, or a CI workflow misconfiguration, use the repository's
+private vulnerability reporting (the **Report a vulnerability** button under
+**Security**) rather than a public issue. Include the minimal malformed file
+(or a program that generates it) and your compiler and version.
 
 For a correctness defect — a claimed-lossless codec that loses a bit, a
 claimed-exact dot product that drifts, a repair that silently miscorrects —
 open a public issue with the exact command and output. Those are the defects
-this repository most wants reported, and each will be recorded with your
-attribution.
+this repository most wants reported; how they are recorded is in
+[`OUTSIDE_REPORTS.md`](OUTSIDE_REPORTS.md).

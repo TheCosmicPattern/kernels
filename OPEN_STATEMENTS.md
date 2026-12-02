@@ -11,7 +11,7 @@ Five small, self-contained C files. Each one does a specific job on the weights 
 | | |
 | :--- | :--- |
 | **Where you are** | `OPEN_STATEMENTS.md` in the **Kernels** repository |
-| **What this repository claims** | Five single-header C99 kernels, each measured on a live model checkpoint, with the refutations shipped beside the results. |
+| **What this repository claims** | Five single-header C99 kernels, each with a program that checks what its page says, and figures measured on live model checkpoints where the front page says so, with the refutations shipped beside the results. |
 | **Start here instead** | [`README.md`](README.md) — the five kernels and what each one measures |
 | **What is known to be wrong** | [`ERRATA.md`](ERRATA.md) |
 | **How to report something** | [`OUTSIDE_REPORTS.md`](OUTSIDE_REPORTS.md) |
@@ -32,24 +32,31 @@ A footing is often a phrase built around one of those words rather than the bare
 
 ---
 
-## The pieces in this repository (12)
+## The pieces in this repository (7)
 
 | piece | tier | footing | status | its check, and what it reports |
 | :--- | :--- | :--- | :--- | :--- |
-| `A1-WIND13` | I | **measured** | `READY` | `bf16wind verify; plc.c cert` |
-| `A2-EXACTDOT` | I | **unconditional** | `READY` | `bf16wind verify; plc.c cert` |
-| `A3-FREECC` | I | **measured** | `READY` | `bf16wind verify; live DeepSeek-V2-Lite L12` |
-| `A4-SHARDTESS` | I | **measured** | `READY` | `bf16wind verify; plc.c 12/12` |
-| `A5-LMHEAD-EXACT` | I | **measured** | `BLOCKED_ON_L36` | `test_suite.py test_32` |
-| `A6-ARM64-CACHELINE` | I | **measured** | `READY` | `plc.c: loop_bytes=124, .p2align 7; gemv_w_check.py` |
-| `A7-SECDED-HEAL` | I | **measured** | `READY` | `live DeepSeek-V2-Lite L12 + Qwen3-0.6B-4bit` |
-| `C3-EPOCH1X` | I | **measured** | `READY` | `bf16wind verify` |
-| `K5-INTERVAL-GEMV` | I | **unconditional** | `BLOCKED_ON_L36` | `test_suite.py` |
-| `B2-SAFETENSORS-MLX` | I | **measured** | `READY` | `A1 + A3 gates` |
-| `B4-ROPE-SWIGLU` | I | **measured** | `READY_WITH_CUT` | `test_suite.py; dossiers make demonstrators` |
-| `F4-HONEST-POSTMORTEM` | I | **measured** | `READY` | `every number traced to a live run` |
+| `A1-WIND13` | I | **measured** | `READY` | `make verify; make examples (bf16_wind13_example)` |
+| `A2-EXACTDOT` | I | **unconditional** | `READY` | `make verify; make examples (exact_dot_example)` |
+| `A3-FREECC` | I | **measured** | `READY` | `make verify; make examples (bf16_secded_inplace_example)` |
+| `A4-SHARDTESS` | I | **measured** | `READY` | `make verify; make examples (mersenne_tess_example)` |
+| `C3-EPOCH1X` | I | **measured** | `READY` | `make verify; make examples (epoch_stream_example)` |
+| `B2-SAFETENSORS-MLX` | I | **measured** | `READY` | `docs/RFC_ROW_MMAP.md: a proposal; its figures were measured outside this repository` |
+| `F4-HONEST-POSTMORTEM` | I | **measured** | `READY` | `docs/POSTMORTEM.md: section 4 is make examples; the rest was measured outside this repository` |
 
 The names in the first column are the author's filing labels; they carry no meaning beyond letting two documents refer to the same piece. The last column names the check and, where it was recorded, what a passing run prints: a figure such as `12/12` means *run that file and expect it to report that many of that many*, and a check whose run prints more than one such line lists each. `README.md` gives the exact command line, the interpreter it needs, and how long it takes.
+
+### Filed in the same line, and not in this repository (5)
+
+These are pieces of the same line of work whose code is not in this repository. Nothing here checks them, and they are listed only so that the record of the line is whole. Their footing and status are the author's filing; their figures are not claimed here.
+
+| piece | tier | footing | status |
+| :--- | :--- | :--- | :--- |
+| `A5-LMHEAD-EXACT` | I | **measured** | `BLOCKED_ON_L36` |
+| `A6-ARM64-CACHELINE` | I | **measured** | `READY` |
+| `A7-SECDED-HEAL` | I | **measured** | `READY` |
+| `K5-INTERVAL-GEMV` | I | **unconditional** | `BLOCKED_ON_L36` |
+| `B4-ROPE-SWIGLU` | I | **measured** | `READY_WITH_CUT` |
 
 ---
 

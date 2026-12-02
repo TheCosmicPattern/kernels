@@ -9,21 +9,23 @@ repository are published openly as permanent public prior art (including for
 the purposes of 35 U.S.C. § 102, EPC Article 54, and international
 equivalents), so that anyone across science, mathematics, hardware and
 software may freely implement, adapt and build upon them without restriction
-or third-party patent monopolization. This covers in particular:
+or third-party patent monopolization. This covers in particular what is disclosed here:
 
-  - relative-exponent row winding and headerless gap-space repacking for
-    lossless bfloat16 storage with O(1) row access;
+  - relative-exponent row winding for lossless bfloat16 storage with O(1) row
+    access, and a carry-save accumulator over the packed rows;
   - multi-stage carry-save exact integer dot products with sticky tail
     accumulation and certified-rounding early exit;
   - zero-overhead GF(16) cubic single-error-correcting / double-error-detecting
-    codes carried inside unused floating-point exponent slots, with a
-    partner-CRC8 tamper check;
+    codes carried in the two lowest mantissa bits of each weight, with a
+    partner-CRC8 check;
   - order-carrying rotation hash pyramids over Mersenne widths for divide-free
     and multiply-free shard tamper localization;
-  - two-stage mean-centered Cauchy-Schwarz output-vocabulary prescreening with
-    certified-exact argmax;
-  - parity-folded rotary position indexing with a cross-octave chirality
-    cocycle, and log-sum-exp reverse-Bayes attention-head ownership.
+  - bijective [8,4,4] framing of a byte stream with a two-byte entry state.
+
+Other methods of the same body of work (gap-space repacking, two-stage
+mean-centered output-vocabulary prescreening, parity-folded rotary position
+indexing) are not disclosed in this repository and are not covered by this
+notice here.
 
 Under Section 3 of the Apache License 2.0, any patent license granted
 hereunder terminates automatically for any entity that initiates patent

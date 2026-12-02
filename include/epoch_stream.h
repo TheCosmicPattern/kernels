@@ -43,40 +43,18 @@ typedef struct {
     uint8_t pin;   /* Last attained [8,4,4] codeword-aligned anchor */
 } epoch_state_t;
 
-/* Canonical cyclic [7,4,3] (generator x^3 + x + 1, seeds {1,2,4}) extended by even parity at bit 7.
- * Sorted ascending: 16 codewords of weights {0, 4, 8} (Reed-Muller RM(1,3)). */
+/* The [8,4,4] code: bits 0..6 hold a [7,4,3] Hamming code (not cyclic in this bit order) and bit 7
+ * is their even parity. Sorted ascending: 16 codewords of weights {0, 4, 8}, RM(1,3) up to the order
+ * of coordinates, with EPOCH_CODEWORDS8[i] >> 4 == i for every i. */
 static const uint8_t EPOCH_CODEWORDS8[16] = {
     0x00u, 0x1Eu, 0x2Du, 0x33u, 0x4Bu, 0x55u, 0x66u, 0x78u,
     0x87u, 0x99u, 0xAAu, 0xB4u, 0xCCu, 0xD2u, 0xE1u, 0xFFu
 };
 
-/* Parity-check syndrome H(b) in 0..15 for the exact [8,4,4] code above:
- *   bit 0: popcount(b & 0x55) & 1  (even parity on bits 0,2,4,6)
- *   bit 1: popcount(b & 0x33) & 1  (even parity on bits 0,1,4,5)
- *   bit 2: popcount(b & 0x0F) & 1  (even parity on bits 0,1,2,3)
- *   bit 3: popcount(b & 0xFF) & 1  (overall even parity across all 8 bits)
- * Wait: verify every codeword in EPOCH_CODEWORDS8 has H(c) == 0!
- *   0x1E = 0001_1110 -> &55=0001_0100(2:0), &33=0001_0010(2:0), &0F=0000_1110(3:1!) -> NOT RM rows!
- * Use exact [7,4,3] cyclic parity check for seeds {1,2,4} (bits 1,2,4 -> 0x16, 0x2C, 0x58, 0x31)!
- * Check 0x1E = 0001_1110: low 7 bits = 0011110 (b1,b2,b3,b4).
- * Let's compute exact parity-check rows matching EPOCH_CODEWORDS8 directly:
- *   Row 0 (mask 0x8F = 1000_1111): bits 0,1,2,3,7? Check 0x1E & 0x8F = 0x0E (wt 3 -> odd!).
- * Let's verify the EXACT 4 parity-check masks for EPOCH_CODEWORDS8 below:
- *   0x1E (0001_1110), 0x2D (0010_1101), 0x4B (0100_1011), 0x87 (1000_0111):
- *   Notice each basis codeword has 1 bit in {4,5,6,7} and a 3-bit complement in {0,1,2,3}!
- *     c0 = 0x1E = bit4 | (bit3,2,1) -> missing bit0
- *     c1 = 0x2D = bit5 | (bit3,2,0) -> missing bit1
- *     c2 = 0x4B = bit6 | (bit3,1,0) -> missing bit2
- *     c3 = 0x87 = bit7 | (bit2,1,0) -> missing bit3
- *   And their dual parity-check rows (orthogonal over GF(2) to c0,c1,c2,c3) are simply:
- *     h0 = 0xE1 (bit0 | bits 5,6,7) -> dot with c0..c3 = 0,2,2,2 = 0 mod 2!
- *     h1 = 0xD2 (bit1 | bits 4,6,7) -> dot with c0..c3 = 2,0,2,2 = 0 mod 2!
- *     h2 = 0xB4 (bit2 | bits 4,5,7) -> dot with c0..c3 = 2,2,0,2 = 0 mod 2!
- *     h3 = 0x78 (bit3 | bits 4,5,6) -> dot with c0..c3 = 2,2,2,0 = 0 mod 2!
- *   SELF-DUAL! The 4 parity-check rows ARE codewords {0xE1, 0xD2, 0xB4, 0x78}!
- *   And even better: because info bits are directly bits [7:4] of c = (info4 << 4) | parity4,
- *   EPOCH_CODEWORDS8[i] has (EPOCH_CODEWORDS8[i] >> 4) == i for ALL i in 0..15!
- */
+/* Parity-check syndrome H(b) in 0..15 for the [8,4,4] code above. Each basis codeword has one bit
+ * in {4,5,6,7} and three in {0,1,2,3} (0x1E, 0x2D, 0x4B, 0x87), so the four check rows are the
+ * codewords 0xE1, 0xD2, 0xB4 and 0x78 (the code is self-dual), and EPOCH_CODEWORDS8[i] >> 4 == i
+ * for every i. epoch_syndrome8() below reads b against those four rows. */
 
 static inline uint8_t epoch_par8(uint8_t x) {
     x ^= (uint8_t)(x >> 4);

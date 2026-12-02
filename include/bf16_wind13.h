@@ -4,15 +4,16 @@
  *
  * Overview:
  *   IEEE-754 bfloat16 stores [sign:1 | exp:8 | mant:7] = 16 bits/weight.
- *   In trained neural networks (e.g., all 134,479,872 2D weights of SmolLM2-135M),
- *   every row's exponents span at most 32 consecutive values (max_exp - min_exp <= 31),
- *   leaving 224/256 exponent states unattained per row.
+ *   In the trained rows measured, the exponents span at most 32 consecutive values
+ *   (max_exp - min_exp <= 31): in SmolLM2-135M-Instruct, all 204,672 rows of its
+ *   134,479,872 2D weights do, the widest spanning 28. That is a measurement, not a
+ *   law: a row holding an exact zero beside ordinary weights does not fit (below).
  *
  *   bf16_wind13 stores one 1-byte base exponent `min_exp` per row and packs each
  *   weight losslessly into 13 bits:
  *       desc13 = (sign << 12) | ((exp - min_exp) << 7) | mantissa
  *   giving 13.0 bits/weight + 1 byte/row (~18.7% lossless size reduction vs raw BF16),
- *   exact 0.0-bit reconstruction, O(1) random-access row offsets without decompressing
+ *   bit-exact reconstruction, O(1) random-access row offsets without decompressing
  *   preceding rows, and zero floating-point or integer multiply/divide instructions.
  *
  * Explicit Scope & Safety Guard:
@@ -172,8 +173,10 @@ static inline bf16_wind13_status_t bf16_wind13_unpack_row(
  * exact carry-save accumulator directly over packed 13-bit descriptors.
  *
  * Compared to a naive 256-exponent bucket plane (8,192 B), this shrinks the
- * active carry-save plane 8x down to 1,024 B (16 L1 cache lines on Apple Silicon / x86)
- * while producing bit-identical sums for every row with exponent span <= 31.
+ * active carry-save plane 8x down to 1,024 B (16 cache lines of 64 B, or 8 of 128 B as on
+ * Apple Silicon), with one bucket per relative exponent where the larger plane has one per
+ * exponent. col_lut128 has the layout of exact_dot_f40.h's col_lut. Nothing in this
+ * repository calls this function, and no check here exercises it.
  *
  * Inputs:
  *   in_bytes   : packed row from bf16_wind13_pack_row()

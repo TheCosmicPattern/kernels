@@ -11,7 +11,7 @@ Five small, self-contained C files. Each one does a specific job on the weights 
 | | |
 | :--- | :--- |
 | **Where you are** | `OUTSIDE_REPORTS.md` in the **Kernels** repository |
-| **What this repository claims** | Five single-header C99 kernels, each measured on a live model checkpoint, with the refutations shipped beside the results. |
+| **What this repository claims** | Five single-header C99 kernels, each with a program that checks what its page says, and figures measured on live model checkpoints where the front page says so, with the refutations shipped beside the results. |
 | **Start here instead** | [`README.md`](README.md) — the five kernels and what each one measures |
 | **What is proved and what is open** | [`OPEN_STATEMENTS.md`](OPEN_STATEMENTS.md) |
 | **What is known to be wrong** | [`ERRATA.md`](ERRATA.md) |
@@ -38,12 +38,12 @@ It goes into [`ERRATA.md`](ERRATA.md) together with the evidence for it, whether
 Two things will save you time:
 
 - **[`ERRATA.md`](ERRATA.md)** — several of the obvious objections are already filed there, by the author, with their grounds.
-- **The checks.** Every asserted claim here ships with an executable check; `README.md` gives the commands. Running them is the fastest way to tell a real defect from a misreading.
+- **The checks.** Every claim here that a check can decide ships with that check, and a figure measured elsewhere says so where it is stated; `README.md` gives the commands. Running them is the fastest way to tell a real defect from a misreading.
 
 ---
 
 ## The limit of the claim
 
-**This, and nothing beyond it:** five single-header C99 kernels, each measured on a live model checkpoint, with the refutations shipped beside the results.
+**This, and nothing beyond it:** five single-header C99 kernels, each with a program that checks what its page says, and figures measured on live model checkpoints where the front page says so, with the refutations shipped beside the results.
 
 If you find a stronger claim asserted anywhere in these files — in a title, an abstract, a commit message, a comment — that is itself a defect, and reporting it is as useful as reporting a broken proof. Entries of exactly that kind are already in [`ERRATA.md`](ERRATA.md), filed by the author. The reverse is also worth reporting: a claim typed **weaker** than its own proof supports wastes a reader's time in the other direction, and `ERRATA.md` carries withdrawn entries that were precisely that.

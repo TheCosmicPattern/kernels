@@ -4,18 +4,17 @@
 all content, including any errors. AI tools, principally Anthropic Claude, were
 used as assistive technology — for retrieval, drafting, and implementing and
 running the verification code — under written operating constraints that are
-part of this repository and that predate the results. No model is an author.
+part of the wider body of work (the table below says where; those files
+are not in this repository) and that predate the results. No model is an author.
 
-No claim in this repository rests on a model's assertion. Every asserted result
-is accompanied by an executable check that ships with it and that a reader can
-run; where a claim could not be checked it is typed as open rather than
-asserted. The verification suites, the claim-typing gates, the published
-refutations and the failing twins are the evidence, and none of them depends on
-how the prose was drafted.
+No claim in this repository rests on a model's assertion. Every behaviour a
+header's page asserts is a line printed by a program that ships with it and
+that a reader can run; the figures measured elsewhere are marked so where they
+appear. The examples, the verification suite, the published refutations and
+the failing twins are the evidence, and none of them depends on how the prose
+was drafted.
 
 ## The method is on disk, dated, and prescriptive
-
-Not a justification — it is unusual, and you can check it.
 
 Worth keeping near the shipped text — not as justification, but because it is
 unusual and checkable. The method is not the tooling's. It was written first,

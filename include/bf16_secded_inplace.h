@@ -11,7 +11,7 @@
  * Honest Engineering Trade-Off (Scope Guard):
  *   - Storage overhead: 0 extra bytes (exact 16.0 bpw in-place layout).
  *   - Precision trade-off: repurposes the 2 least-significant mantissa bits (b0..b1) of
- *     each weight (~0.78% relative mantissa quantization, leaving 5 mantissa bits — still
+ *     each weight (a change of up to 3 parts in 128, 2.34%, leaving 5 mantissa bits — still
  *     8x finer than FP8 E5M2's 2 mantissa bits) in exchange for protecting all 14 upper
  *     bits (where single-bit exponent/sign silent data corruption causes NaN / 1e38 blowups).
  *   - Bit-exact recovery applies to bits [15:2] of every protected block; use bf16_wind13.h
@@ -31,7 +31,11 @@
  * Four Exhaustive Outcomes:
  *   BF16_ECC_CLEAN           (0): CRC8 valid, all syndromes 0 -> block untouched.
  *   BF16_ECC_REPAIRED        (1): CRC8 valid, 1-bit flip in bits [15:2] -> repaired bit-exact.
- *   BF16_ECC_MULTI_DETECTED  (2): CRC8 valid, multi-bit/3-weight fault -> flagged, NOT miscorrected.
+ *   BF16_ECC_MULTI_DETECTED  (2): CRC8 valid, a fault that is not one flip -> flagged. Every 2-bit
+ *                                 fault is flagged; some 3-bit faults are not: two flips in one
+ *                                 weight and one in another at a shared bit read as one flip and
+ *                                 are "repaired" wrongly (43,680 of the 1,848,224 triples in a block;
+ *                                 examples/bf16_secded_inplace_example.c).
  *   BF16_ECC_PARITY_CORRUPT  (3): Partner CRC8 mismatch -> data block left 100% untouched.
  *
  * Dependencies: <stddef.h>, <stdint.h> only (zero libc, zero float, zero mul/div).
