@@ -150,7 +150,8 @@ spec-change request gets refused on sight; a companion format gets read.
 published as public prior art — see [`NOTICE`](NOTICE).
 Citation metadata: [`CITATION.cff`](CITATION.cff).
 One author, solely responsible for the content; named on approved print editions of the papers and not in this repository.
-AI tools were used as assistive technology under written constraints that are
-part of this repository: [`AI_USE.md`](AI_USE.md).
+AI tools were used as assistive technology under written constraints that
+predate the results; [`AI_USE.md`](AI_USE.md) says what they are and where
+they are written.
 Contributing, and what this repository claims so you know what to attack:
 [`CONTRIBUTING.md`](CONTRIBUTING.md).
