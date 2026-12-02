@@ -12,7 +12,7 @@ Six small, self-contained C files. Each one does a specific job on the weights o
 | :--- | :--- |
 | **Where you are** | `ERRATA.md` in the **Kernels** repository |
 | **What this repository claims** | Six single-header C99 kernels, each with a program that checks what its page says, and figures measured on live model checkpoints where the front page says so, with the refutations shipped beside the results. |
-| **Start here instead** | [`README.md`](README.md) — the five kernels and what each one measures |
+| **Start here instead** | [`README.md`](README.md) — the six kernels and what each one measures |
 | **What is proved and what is open** | [`OPEN_STATEMENTS.md`](OPEN_STATEMENTS.md) |
 | **How to report something** | [`OUTSIDE_REPORTS.md`](OUTSIDE_REPORTS.md) |
 | **How to check any of it yourself** | `README.md`, the **Verify** section |
