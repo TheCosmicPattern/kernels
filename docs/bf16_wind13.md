@@ -32,6 +32,8 @@ row 2 read at byte offset 1874 without reading rows 0 and 1: every bit identical
 row with one exact zero: exponent span 127, packer returned 1 (span overflow), output untouched
 buffers one byte short: refused by pack and by unpack
 a row of infinities and NaNs, and a row of zeros and subnormals: each read back bit for bit
+the 1 KiB accumulator: 65 of 65 rows (the last of zeros, subnormals and small normals) give all 64 bucket sums exactly
+  reading exponent field 0 with an implicit leading one would change that last row's sums: it would
 PASS  packed rows read back bit for bit; an unpackable row is refused whole.
 ```
 
@@ -52,7 +54,7 @@ bf16_wind13_unpack_row(file + r * stride, stride, K, out);   /* row r, directly 
 
 ## What to know before relying on it
 
-Each row is a line of the run above, except the last two, which are how the bytes are laid out and what the source contains.
+Each row is a line of the run above, except the byte-order and compiler rows, which are how the bytes are laid out and what the source contains.
 
 | | what the header does | what that asks of the caller |
 | :--- | :--- | :--- |
@@ -63,13 +65,27 @@ Each row is a line of the run above, except the last two, which are how the byte
 | **Byte order** | The 13-bit fields are written as a little-endian bit stream, one byte at a time. | Nothing: the bytes are the same on any host. |
 | **Compiler** | Under GCC and Clang, `bf16_wind13_row_bytes()` contains an empty inline-assembly statement that stops the optimiser turning its shifts back into a multiply. Other compilers skip it. | Nothing, unless your build forbids inline assembly. |
 
-The header also contains `bf16_wind13_accum_csa64()`, which adds a packed row into a 1,024-byte carry-save plane without unpacking it. It expects a per-column lookup table that the caller builds, in the layout [`exact_dot_f40.h`](exact_dot_f40.md) builds in its own scratch area (`col_lut`, filled by `exact_col_build()`). Nothing in this repository calls `bf16_wind13_accum_csa64()`, and no check here exercises it, so treat it as unverified.
+The header also contains `bf16_wind13_accum_csa64()`, which adds a packed row into a 1,024-byte carry-save plane (32 relative exponents × 2 sign faces × 2 words) without unpacking it. It expects a per-column lookup table that the caller builds, in the layout [`exact_dot_f40.h`](exact_dot_f40.md) builds in its own scratch area (`col_lut`, filled by `exact_col_build()`). The example checks every one of its 64 bucket sums against a sum formed independently, on 64 ordinary rows and one of zeros, subnormals and small normals. That check found, on 2026-12-02, that the function read exponent field 0 with an implicit leading one, so an exact zero added `128·q` and a subnormal `(128 + m)·q`; it now reads them as the exact dot product does (nothing, and `2m·q`). The example also shows the old reading would change that row's sums.
 
 ## What is checked
 
-`make verify` runs this header's suite in [`src/bf16wind.c`](../src/bf16wind.c) (`verify_wind13_suite`): every row of the matrix it is given is measured, packed and unpacked, and the bit errors and the widest span are reported (a row that does not fit stops the suite with an error, rather than being counted); a four-weight row spanning 200 exponents must be refused; and the pack-and-unpack speed is timed. With no model file present it says so on its first line and runs on generated data.
+`bf16wind inspect` reads **every** 2D bfloat16 tensor of one or more `.safetensors` files whole, measures each row's span, packs and unpacks each row that fits, and prints the totals and the count of rows at each span. On `SmolLM2-135M-Instruct` (2026-12-02, under a second):
 
-The figures on the front page — bits per weight, rows that did not fit, and the comparison with `zlib` and `lzma` — are for the model files named there. They are a measurement of those files, not a property of the format: a matrix with exact zeros scattered through it would show many rows that do not fit.
+```text
+2D bfloat16 tensors : 211 (0 skipped: byte range not as declared)
+rows                : 204672, of 134479872 weights
+rows over span 31   : 0 (counted at their raw size: the format does not hold them)
+widest row span     : 28
+bytes raw / packed  : 268959744 / 218734464 (13.0122 bits per weight)
+bit errors          : 0 after pack and unpack of every row that fits
+row spans           : 7:43 8:1610 9:12997 10:34745 11:47373 12:42151 13:28742 14:17438 15:9439 16:5027 17:2518 18:1302 19:613 20:329 21:179 22:82 23:37 24:26 25:10 26:6 27:2 28:3
+```
+
+On `Qwen3-0.6B` 4-bit, whose bfloat16 tensors are the quantization scales and biases: 394 tensors, 992,000 rows, widest span 5, 0 bit errors, 13.43 bits per weight (its rows are short, so the byte per row weighs more). `DeepSeek-V2-Lite-Chat` 4-bit stores its scales in float16, so the header does not apply to it and `inspect` finds no bfloat16 tensor.
+
+`make verify` runs this header's suite in [`src/bf16wind.c`](../src/bf16wind.c) (`verify_wind13_suite`) on the first 256 rows of a checkpoint's tensor data, or on generated rows: every row of the matrix it is given is measured, packed and unpacked, and the bit errors and the widest span are reported (a row that does not fit stops the suite with an error, rather than being counted); a four-weight row spanning 200 exponents must be refused; and the pack-and-unpack speed is timed. With no model file present it says so on its first line and runs on generated data.
+
+[`tools/compare_compressors.py`](../tools/compare_compressors.py) (standard-library Python) prints the winding's size beside `zlib -9` and `lzma` for the same tensors of a checkpoint. On `SmolLM2-135M-Instruct` (2026-12-02, about six minutes, most of it `lzma`): the winding `13.0122` bits per weight, `zlib -9` `12.7084`, `lzma` `11.3380`. The two compressors are smaller and must be read from the start; the winding reads any row at a fixed offset. All of these figures are a measurement of the files measured, not a property of the format: a matrix with exact zeros scattered through it would show many rows that do not fit.
 
 ## Where this is meant to go
 

@@ -175,8 +175,11 @@ static inline bf16_wind13_status_t bf16_wind13_unpack_row(
  * Compared to a naive 256-exponent bucket plane (8,192 B), this shrinks the
  * active carry-save plane 8x down to 1,024 B (16 cache lines of 64 B, or 8 of 128 B as on
  * Apple Silicon), with one bucket per relative exponent where the larger plane has one per
- * exponent. col_lut128 has the layout of exact_dot_f40.h's col_lut. Nothing in this
- * repository calls this function, and no check here exercises it.
+ * exponent. col_lut128 has the layout of exact_dot_f40.h's col_lut (exact_col_build()).
+ * examples/bf16_wind13_example.c checks every bucket against a sum formed independently.
+ * That check found (2026-12-02) that exponent field 0 was read with an implicit leading
+ * one, so an exact zero added 128 * q and a subnormal (128 + m) * q; both are now read
+ * as exact_dot_f40.h reads them.
  *
  * Inputs:
  *   in_bytes   : packed row from bf16_wind13_pack_row()
@@ -199,6 +202,7 @@ static inline bf16_wind13_status_t bf16_wind13_accum_csa64(
     size_t need = bf16_wind13_row_bytes(K);
     if (in_len < need) return BF16_WIND13_ERR_BUF_TOO_SMALL;
 
+    const uint32_t min_exp = (uint32_t)in_bytes[0];
     size_t pos = 1u;
     uint64_t acc = 0u;
     unsigned nbits = 0u;
@@ -212,9 +216,17 @@ static inline bf16_wind13_status_t bf16_wind13_accum_csa64(
         acc >>= 13;
         nbits -= 13u;
 
-        uint64_t term = col_lut128[(j << 7) | (size_t)(desc13 & 0x7Fu)];
-        uint32_t face = ((desc13 >> 12) ^ (uint32_t)(act_sgn[j] & 1u)) << 5;
         uint32_t rel_e = (desc13 >> 7) & 0x1Fu;
+        uint32_t mant7 = desc13 & 0x7Fu;
+        uint64_t term = col_lut128[(j << 7) | (size_t)mant7];
+        if (min_exp == 0u && rel_e == 0u) {
+            /* Exponent field 0 has no implicit leading one: +-0 adds nothing, and a
+             * subnormal is mant7 * 2^-133 = (2 * mant7) * 2^-134, read as
+             * exact_dot_f40.h reads it. */
+            if (mant7 == 0u) continue;
+            term = (term - col_lut128[j << 7]) << 1;
+        }
+        uint32_t face = ((desc13 >> 12) ^ (uint32_t)(act_sgn[j] & 1u)) << 5;
         uint32_t bidx = (face | rel_e) << 1;
 
         /* 3:2 carry-save addition (S, C) <- CSA(S, C, term) */

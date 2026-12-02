@@ -93,7 +93,15 @@ Inputs made from `float` values cannot reach nine such clusters by exponent rang
 
 ## What else is checked
 
-`make verify` runs this header's suite in [`src/bf16wind.c`](../src/bf16wind.c) (`verify_exact_dot_suite`): the cancellation case, compared bit for bit with `2^-41`; a four-term sum in all 24 column orders; weights spanning 200 binary orders of magnitude, including a bfloat16 subnormal, compared with the exact value `2^-100 + 2^-133`; and a 576-column row under a random column shuffle.
+`make verify` runs this header's suite in [`src/bf16wind.c`](../src/bf16wind.c) (`verify_exact_dot_suite`): the cancellation case, compared bit for bit with `2^-41`; a four-term sum in all 24 column orders; the row `+2^24, −2^24, +1, +1` in all 24 orders, exactly and with a float32 accumulator, whose results it prints; weights spanning 200 binary orders of magnitude, including a bfloat16 subnormal, compared with the exact value `2^-100 + 2^-133`; and a 576-column row reversed and shuffled. Its lines:
+
+```text
+  Env 2 (24/24 Permutations)   : 24/24 bit-identical (0.0 order drift)
+  Env 2b (+2^24 -2^24 +1 +1)   : exact 2 in 24/24 orders; float32 gives 0 1 2, off by up to 2.0
+  Env 4 (Live K=576 Row)       : stages = 1, reversed and shuffled bit-exact = YES, YES (73.0 us)
+```
+
+The front page's "FP32 drifts up to 2.0" is the `Env 2b` line. Until 2026-12-02 nothing in the repository printed it, and this page said the long row was shuffled where the program only reversed it; both are now what the program does.
 
 ## Related work a reader will ask about
 

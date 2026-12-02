@@ -14,6 +14,13 @@
  *       or of models/SmolLM2-135M-Instruct/model.safetensors when that is
  *       present, or else generated ones. Its first line says which.
  *
+ *   ./bf16wind inspect <model.safetensors> [more shards ...]
+ *       Reads every 2D bfloat16 tensor of the files whole, measures every
+ *       row's exponent span, packs and unpacks each row that fits, and
+ *       prints the tensors, rows, rows that do not fit, the widest span,
+ *       raw and packed bytes, bit errors and the count of rows at each span.
+ *       Every byte range the header declares is checked against the file.
+ *
  *   ./bf16wind pack <in_bf16.bin> <out.bf16w13> <rows> <cols>
  *       Losslessly packs a raw BF16 matrix (rows x cols) into fixed-stride
  *       13.01-bpw .bf16w13 format and verifies bit-exact round-trip.
@@ -192,6 +199,26 @@ static int verify_exact_dot_suite(const uint16_t *live_row, size_t K) {
         return 1;
     }
 
+    /* Environment 2b: the same 24 orders on +2^24, -2^24, +1, +1, exactly and in float.
+     * The exact sum is 2 in every order; a float32 accumulator loses a 1 against 2^24. */
+    uint16_t w24[4] = { 0x4B80u, 0xCB80u, 0x3F80u, 0x3F80u };
+    const float f24[4] = { 16777216.0f, -16777216.0f, 1.0f, 1.0f };
+    exact_f40_t one = { 1ULL << 39, EXACT_F40_BIAS };
+    exact_f40_t x24[4] = { one, one, one, one };
+    int seen_float[3] = { 0, 0, 0 };
+    size_t exact24 = 0u;
+    float worst24 = 0.0f;
+    for (size_t p = 0u; p < 24u; ++p) {
+        uint16_t wp[4];
+        float acc = 0.0f;
+        for (size_t i = 0u; i < 4u; ++i) { wp[i] = w24[perms[p][i]]; acc += f24[perms[p][i]]; }
+        exact_f40_t rp = exact_dot_bf16_f40(wp, x24, 4u, S, NULL);
+        if (rp.m == (1ULL << 39) && (rp.xw & EXACT_F40_EXP_MASK) == EXACT_F40_BIAS + 1u) exact24++;
+        if (acc == 0.0f) seen_float[0] = 1; else if (acc == 1.0f) seen_float[1] = 1; else if (acc == 2.0f) seen_float[2] = 1;
+        float d = acc > 2.0f ? acc - 2.0f : 2.0f - acc;
+        if (d > worst24) worst24 = d;
+    }
+
     /* Environment 3: 200-Octave Wide Span + BF16 Subnormal 2^-133 */
     uint16_t w_wide[4] = {
         0x7280u, /* +2^100 (exp = 227) */
@@ -240,19 +267,30 @@ static int verify_exact_dot_suite(const uint16_t *live_row, size_t K) {
     }
     exact_f40_t r_rev = exact_dot_bf16_f40(w_shuf, x_shuf, k_use, S, NULL);
     int rev_exact = (r_live.m == r_rev.m && r_live.xw == r_rev.xw);
+    /* And a shuffle: Fisher-Yates over the columns with the fixed-seed generator. */
+    uint64_t srng = 0x0DDB1A5E5BAD5EEDULL;
+    for (size_t j = k_use; j > 1u; --j) {
+        size_t r = (size_t)(prng_next(&srng) % j);
+        size_t tmp = idx[j - 1u]; idx[j - 1u] = idx[r]; idx[r] = tmp;
+    }
+    for (size_t j = 0u; j < k_use; ++j) { w_shuf[j] = live_row[idx[j]]; x_shuf[j] = x_live[idx[j]]; }
+    exact_f40_t r_shuf = exact_dot_bf16_f40(w_shuf, x_shuf, k_use, S, NULL);
+    int shuf_exact = (r_live.m == r_shuf.m && r_live.xw == r_shuf.xw);
 
     printf("  Env 1 (+1 - 1 + 2^-41)       : EXACT 2^-41 recovered (stages = %zu)\n", st_cancel);
     printf("  Env 2 (24/24 Permutations)   : %zu/24 bit-identical (0.0 order drift)\n", perm_matches);
+    printf("  Env 2b (+2^24 -2^24 +1 +1)   : exact 2 in %zu/24 orders; float32 gives%s%s%s, off by up to %.1f\n",
+           exact24, seen_float[0] ? " 0" : "", seen_float[1] ? " 1" : "", seen_float[2] ? " 2" : "", (double)worst24);
     printf("  Env 3 (200-Octave+Subnormal) : +2^100 - 2^100 + 2^-100 + 2^-133 EXACT\n");
-    printf("  Env 4 (Live K=%zu Row)       : stages = %zu, reverse-order bit-exact = %s (%.1f us)\n\n",
-           k_use, live_stages, rev_exact ? "YES" : "NO", us_dot);
+    printf("  Env 4 (Live K=%zu Row)       : stages = %zu, reversed and shuffled bit-exact = %s, %s (%.1f us)\n\n",
+           k_use, live_stages, rev_exact ? "YES" : "NO", shuf_exact ? "YES" : "NO", us_dot);
 
     free(x_live);
     free(w_shuf);
     free(x_shuf);
     free(idx);
     free(S);
-    return rev_exact ? 0 : 1;
+    return (rev_exact && shuf_exact && exact24 == 24u && seen_float[0] && worst24 == 2.0f) ? 0 : 1;
 }
 
 /* ============================================================================
@@ -317,8 +355,8 @@ static int verify_secded_suite(const uint16_t *live_row, size_t K) {
     printf("  GF(16) Cubic Weight-3 Sep    : %zu/560 (100.0%% triple non-collision)\n", cubic_non_zero);
     printf("  1-Bit Exact Repair           : %zu/10000 (0 bit errors in bits [15:2])\n", one_bit_ok);
     printf("  2-Bit Fault Detection        : %zu/10000 (0 silent miscorrections)\n", two_bit_ok);
-    printf("  All-Zero Memory Wipe Guard   : %s (CRC8 IV 0xA5 -> 0x48 != 0)\n\n",
-           (st_wipe == BF16_ECC_PARITY_CORRUPT) ? "CAUGHT" : "FAILED");
+    printf("  All-Zero Memory Wipe Guard   : %s (CRC8 IV 0xA5 over zeros -> 0x%02X != 0)\n\n",
+           (st_wipe == BF16_ECC_PARITY_CORRUPT) ? "CAUGHT" : "FAILED", (unsigned)bf16_ecc_crc8_24b(0u, 0u));
 
     free(base);
     free(work);
@@ -369,6 +407,139 @@ static int verify_tess_and_epoch_suite(const uint8_t *shard_bytes, size_t n_byte
     free(framed);
     free(decoded);
     return (rt_ok && slips_caught == 15u) ? 0 : 1;
+}
+
+/* ============================================================================
+ * inspect: every 2D bfloat16 tensor of one or more .safetensors files, every
+ * row measured for the winding (max_exp - min_exp <= 31), packed and unpacked.
+ * The header is read as the format defines it: an 8-byte little-endian length,
+ * then that many bytes of JSON naming each tensor's dtype, shape and byte range.
+ * Only what is needed is read from the JSON, and every byte range is checked
+ * against the file's length before it is used.
+ * ============================================================================ */
+typedef struct {
+    unsigned long long tensors, rows, weights, over, raw_bytes, packed_bytes, bit_errors, skipped;
+    unsigned span_hist[256];
+    unsigned widest;
+} inspect_tally_t;
+
+/* The value of "key" inside obj[0..n): a pointer just past the colon, or NULL. */
+static const char *json_field(const char *obj, size_t n, const char *key) {
+    size_t kl = strlen(key);
+    for (size_t i = 0; i + kl + 2 < n; ++i) {
+        if (obj[i] == '"' && memcmp(obj + i + 1, key, kl) == 0 && obj[i + 1 + kl] == '"') {
+            const char *p = obj + i + kl + 2;
+            while (p < obj + n && (*p == ' ' || *p == ':')) ++p;
+            return p < obj + n ? p : NULL;
+        }
+    }
+    return NULL;
+}
+
+/* Up to cap unsigned integers of a JSON array at p; returns how many. */
+static int json_uints(const char *p, const char *end, unsigned long long *out, int cap) {
+    int k = 0;
+    if (!p || p >= end || *p != '[') return -1;
+    ++p;
+    while (p < end && *p != ']') {
+        if (*p >= '0' && *p <= '9') {
+            unsigned long long v = 0;
+            while (p < end && *p >= '0' && *p <= '9') { v = v * 10u + (unsigned)(*p - '0'); ++p; }
+            if (k < cap) out[k] = v;
+            ++k;
+        } else {
+            ++p;
+        }
+    }
+    return k;
+}
+
+static int inspect_file(const char *path, inspect_tally_t *t) {
+    FILE *f = fopen(path, "rb");
+    if (!f) { fprintf(stderr, "cannot open %s\n", path); return 1; }
+    unsigned char len8[8];
+    if (fread(len8, 1u, 8u, f) != 8u) { fclose(f); fprintf(stderr, "%s: shorter than 8 bytes\n", path); return 1; }
+    unsigned long long hlen = 0u;
+    for (int i = 7; i >= 0; --i) hlen = (hlen << 8) | len8[i];
+    if (fseek(f, 0L, SEEK_END) != 0) { fclose(f); return 1; }
+    long flen_l = ftell(f);
+    if (flen_l < 0) { fclose(f); return 1; }
+    unsigned long long flen = (unsigned long long)flen_l;
+    if (hlen == 0u || hlen > 100000000u || 8u + hlen > flen) {
+        fclose(f); fprintf(stderr, "%s: header length %llu does not fit the file\n", path, hlen); return 1;
+    }
+    char *hdr = (char *)malloc((size_t)hlen + 1u);
+    if (!hdr || fseek(f, 8L, SEEK_SET) != 0 || fread(hdr, 1u, (size_t)hlen, f) != (size_t)hlen) {
+        free(hdr); fclose(f); fprintf(stderr, "%s: header unreadable\n", path); return 1;
+    }
+    hdr[hlen] = '\0';
+    const unsigned long long base = 8u + hlen, data_len = flen - base;
+    const char *end = hdr + hlen;
+    uint16_t *row = NULL, *back = NULL;
+    uint8_t *packed = NULL;
+    size_t row_cap = 0u;
+    int rc = 0;
+
+    /* Each tensor is an object holding "dtype"; find its braces around that key. */
+    for (const char *p = hdr; (p = strstr(p, "\"dtype\"")) != NULL; ++p) {
+        const char *lo = p, *hi = p;
+        while (lo > hdr && *lo != '{') --lo;
+        while (hi < end && *hi != '}') ++hi;
+        if (*lo != '{' || hi >= end) continue;
+        size_t n = (size_t)(hi - lo);
+        const char *dt = json_field(lo, n, "dtype");
+        if (!dt || strncmp(dt, "\"BF16\"", 6) != 0) continue;
+        unsigned long long shape[4], off[2];
+        int dims = json_uints(json_field(lo, n, "shape"), hi, shape, 4);
+        int offs = json_uints(json_field(lo, n, "data_offsets"), hi, off, 2);
+        if (dims != 2) continue;
+        if (offs != 2 || off[0] > off[1] || off[1] > data_len
+                || off[1] - off[0] != shape[0] * shape[1] * 2u) { t->skipped++; continue; }
+        const size_t R = (size_t)shape[0], K = (size_t)shape[1];
+        const size_t pb = bf16_wind13_row_bytes(K);
+        if (K > row_cap) {
+            free(row); free(back); free(packed);
+            row = (uint16_t *)malloc(K * 2u); back = (uint16_t *)malloc(K * 2u); packed = (uint8_t *)malloc(pb);
+            row_cap = K;
+            if (!row || !back || !packed) { rc = 1; break; }
+        }
+        if (fseek(f, (long)(base + off[0]), SEEK_SET) != 0) { rc = 1; break; }
+        t->tensors++;
+        for (size_t r = 0u; r < R; ++r) {
+            if (fread(row, 2u, K, f) != K) { rc = 1; break; }
+            bf16_wind13_row_meta_t m = bf16_wind13_measure_row(row, K);
+            t->rows++; t->weights += K; t->raw_bytes += 2u * K;
+            t->span_hist[m.span]++;
+            if (m.span > t->widest) t->widest = m.span;
+            if (!m.applicable) { t->over++; t->packed_bytes += 2u * K; continue; }
+            if (bf16_wind13_pack_row(row, K, packed, pb, NULL) != BF16_WIND13_OK
+                    || bf16_wind13_unpack_row(packed, pb, K, back) != BF16_WIND13_OK) { rc = 1; break; }
+            for (size_t j = 0u; j < K; ++j) t->bit_errors += back[j] != row[j];
+            t->packed_bytes += pb;
+        }
+        if (rc) break;
+    }
+    free(row); free(back); free(packed); free(hdr); fclose(f);
+    if (rc) fprintf(stderr, "%s: a tensor could not be read whole\n", path);
+    return rc;
+}
+
+static int inspect_main(int nfiles, char **files) {
+    inspect_tally_t t;
+    memset(&t, 0, sizeof t);
+    for (int i = 0; i < nfiles; ++i)
+        if (inspect_file(files[i], &t)) return 1;
+    printf("2D bfloat16 tensors : %llu (%llu skipped: byte range not as declared)\n", t.tensors, t.skipped);
+    printf("rows                : %llu, of %llu weights\n", t.rows, t.weights);
+    printf("rows over span 31   : %llu (counted at their raw size: the format does not hold them)\n", t.over);
+    printf("widest row span     : %u\n", t.widest);
+    printf("bytes raw / packed  : %llu / %llu (%.4f bits per weight)\n", t.raw_bytes, t.packed_bytes,
+           t.weights ? 8.0 * (double)t.packed_bytes / (double)t.weights : 0.0);
+    printf("bit errors          : %llu after pack and unpack of every row that fits\n", t.bit_errors);
+    printf("row spans           :");
+    for (unsigned s = 0u; s < 256u; ++s) if (t.span_hist[s]) printf(" %u:%u", s, t.span_hist[s]);
+    printf("\n");
+    return (t.bit_errors == 0u) ? 0 : 1;
 }
 
 int main(int argc, char **argv) {
@@ -428,6 +599,10 @@ int main(int argc, char **argv) {
             printf("========================================================================\n");
         }
         return rc;
+    }
+
+    if (strcmp(cmd, "inspect") == 0 && argc >= 3) {
+        return inspect_main(argc - 2, argv + 2);
     }
 
     if (strcmp(cmd, "pack") == 0 && argc == 6) {
@@ -492,7 +667,7 @@ int main(int argc, char **argv) {
         return 0;
     }
 
-    fprintf(stderr, "Usage:\n  %s verify [model.safetensors]\n  %s pack <in.bin> <out.bf16w13> <rows> <cols>\n  %s unpack <in.bf16w13> <out.bin> <rows> <cols>\n",
-            argv[0], argv[0], argv[0]);
+    fprintf(stderr, "Usage:\n  %s verify [model.safetensors]\n  %s inspect <model.safetensors> [more shards ...]\n  %s pack <in.bin> <out.bf16w13> <rows> <cols>\n  %s unpack <in.bf16w13> <out.bin> <rows> <cols>\n",
+            argv[0], argv[0], argv[0], argv[0]);
     return 1;
 }

@@ -14,16 +14,19 @@ in `src/bf16wind.c`. Those are the claims a run on your machine can break:
 
 | claim | where it is printed | run |
 | :--- | :--- | :--- |
-| `13.0139` bits per weight, every row read back bit for bit, a row that does not fit refused whole | `examples/bf16_wind13_example.c`, `src/bf16wind.c` | `make examples`, `make verify` |
-| the same exact dot product in every column order, `2^-41` recovered under cancellation, a long or non-finite row refused | `examples/exact_dot_example.c`, `src/bf16wind.c` | both |
-| all `224` single-bit faults in a block repaired, all `24,976` two-bit faults flagged, and `43,680` of the `1,848,224` three-bit faults "repaired" wrongly | `examples/bf16_secded_inplace_example.c` | `make examples` |
-| the shard localizer's composition law exact; its stacked levels at width 7 missing a flip in 14 of 100 trials | `examples/mersenne_tess_example.c`, `src/bf16wind.c` | both |
+| `13.0139` bits per weight, every row read back bit for bit, a row that does not fit refused whole; the 1 KiB accumulator's bucket sums exact | `examples/bf16_wind13_example.c`, `src/bf16wind.c` | `make examples`, `make verify` |
+| every row of a checkpoint measured, packed and read back: on `SmolLM2-135M-Instruct` 204,672 rows, widest span 28, 13.0122 bits per weight, 0 bit errors | `src/bf16wind.c` (`inspect`) | `./bf16wind inspect model.safetensors` |
+| the winding's size beside `zlib -9` and `lzma` on the same tensors | `tools/compare_compressors.py` | `python3 tools/compare_compressors.py model.safetensors` |
+| the same exact dot product in every column order where float32 gives 0, 1 or 2 for an exact 2, `2^-41` recovered under cancellation, a long or non-finite row refused | `examples/exact_dot_example.c`, `src/bf16wind.c` | both |
+| all `224` single-bit faults in a block repaired, all `24,976` two-bit faults flagged, and `31,136` of the `1,848,224` three-bit faults "repaired" wrongly (`12,544` more refused by the rectangle bit) | `examples/bf16_secded_inplace_example.c` | `make examples` |
+| the shard localizer's composition law exact; stacked levels at width 7 throughout missing a flip in 14 of 100 trials, and width 7 below with 31 above holding all 100 in 2,267 comparisons against 66,380 | `examples/mersenne_tess_example.c`, `src/bf16wind.c` | both |
 | the stream framing one byte for one, damage staying within two decoded bytes and not detected | `examples/epoch_stream_example.c` | `make examples` |
 
-The front page also gives figures measured **outside** this repository, on the
-checkpoints it names: the comparisons with `zlib` and `lzma`, the FP32 drift,
-and the pack speed of earlier days. It says which they are. A run that
-contradicts one of them is just as welcome.
+The front page also gives a few figures measured **outside** this repository,
+on a checkpoint not distributed here, and says which they are; and
+[`docs/POSTMORTEM.md`](docs/POSTMORTEM.md) lists the line's results that are
+still in research code. A run that contradicts any of them is just as welcome,
+and so is one that brings a research result in as a file that runs alone.
 
 If anything does not reproduce on your machine, include your hardware,
 compiler and version, the checkpoint and its revision hash if one was used, and

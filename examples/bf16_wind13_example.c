@@ -8,7 +8,9 @@
  * row back without touching the first two, and checks every bit. Then it
  * hands the packer a row it cannot pack -- one holding an exact zero beside
  * ordinary weights -- and checks that the packer says so and writes nothing.
- * It exits 0 only if both happen.
+ * Last it adds packed rows into the 1 KiB carry-save accumulator and checks
+ * every bucket against a sum formed independently. It exits 0 only if all of
+ * these happen.
  *
  * The weights are generated here, not taken from a model: no model file is
  * needed to run this.
@@ -94,6 +96,57 @@ int main(void) {
     printf("a row of infinities and NaNs, and a row of zeros and subnormals: %s\n",
            odd_ok ? "each read back bit for bit" : "MISMATCH");
     if (!odd_ok) ok = 0;
+
+    /* The 1 KiB accumulator: a packed row added into 32 relative exponents x 2
+     * sign faces of carry-save pairs, without unpacking. Each bucket's two words
+     * must sum to the bucket's terms, formed here independently by plain
+     * addition, as exact_dot_f40.h forms them: (128 + m) * q for a normal weight,
+     * 2 * m * q for a subnormal, nothing for +-0. The table is built by additions
+     * in the layout exact_col_build() gives. */
+    static uint64_t lut[K * 128];
+    static uint8_t act[K];
+    static uint16_t arow[K];
+    static uint8_t apacked[1 + (13 * K + 7) / 8];
+    static uint64_t q[K];
+    for (int j = 0; j < K; ++j) {
+        q[j] = 1u + (next() & 0xFFFFFu);                 /* below 2^20: no bucket can wrap */
+        uint64_t cur = q[j] << 7;
+        for (int m = 0; m < 128; ++m) { lut[(size_t)j * 128 + (size_t)m] = cur; cur += q[j]; }
+        act[j] = (uint8_t)(next() & 1u);
+    }
+    int acc_rows = 0, acc_ok = 0, edge_differs = 0;
+    for (int r = 0; r < 65; ++r) {
+        for (int j = 0; j < K; ++j) {
+            if (r < 64) arow[j] = weight();
+            else {                                          /* zeros, subnormals, small normals */
+                uint64_t x = next();
+                uint16_t e = (uint16_t)(x % 3u == 0u ? 0u : (x >> 2) % 20u);
+                uint16_t m = (uint16_t)((x >> 8) & 0x7Fu);
+                if (x % 7u == 0u) { e = 0u; m = 0u; }
+                arow[j] = (uint16_t)((((x >> 20) & 1u) << 15) | ((unsigned)e << 7) | m);
+            }
+        }
+        if (bf16_wind13_pack_row(arow, K, apacked, sizeof apacked, NULL) != BF16_WIND13_OK) continue;
+        uint64_t bk[128] = {0}, want[64] = {0}, naive[64] = {0};
+        bf16_wind13_accum_csa64(apacked, sizeof apacked, K, lut, act, bk);
+        unsigned lo = apacked[0];
+        for (int j = 0; j < K; ++j) {
+            unsigned e = (arow[j] >> 7) & 0xFFu, m = arow[j] & 0x7Fu;
+            unsigned b = ((((unsigned)(arow[j] >> 15) ^ act[j]) & 1u) << 5) | (e - lo);
+            naive[b] += lut[(size_t)j * 128 + m];
+            if ((arow[j] & 0x7FFFu) == 0u) continue;
+            want[b] += e ? lut[(size_t)j * 128 + m] : (uint64_t)(2u * m) * q[j];
+        }
+        int same = 1;
+        for (int b = 0; b < 64; ++b) if (bk[2 * b] + bk[2 * b + 1] != want[b]) same = 0;
+        acc_rows++; acc_ok += same;
+        if (r == 64) for (int b = 0; b < 64; ++b) if (naive[b] != want[b]) edge_differs = 1;
+    }
+    printf("the 1 KiB accumulator: %d of %d rows (the last of zeros, subnormals and small normals) give all 64 bucket sums exactly\n",
+           acc_ok, acc_rows);
+    printf("  reading exponent field 0 with an implicit leading one would change that last row's sums: %s\n",
+           edge_differs ? "it would" : "NO DIFFERENCE");
+    if (acc_ok != acc_rows || acc_rows != 65 || !edge_differs) ok = 0;
 
     printf("%s\n", ok ? "PASS  packed rows read back bit for bit; an unpackable row is refused whole."
                       : "FAIL  see the lines above.");

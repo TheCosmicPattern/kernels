@@ -9,7 +9,8 @@
  * joined is computed from the two pieces' fingerprints, and one flipped bit
  * is found and bracketed. Part 2 runs the edges: the changes this fingerprint
  * cannot see, and the widths it must be given. Part 3 stacks levels of spans and
- * measures the walk down them against the flat scan of one level. It exits 0
+ * measures the walk down them against the flat scan of one level, at one width
+ * throughout and with a wider width above the bottom level. It exits 0
  * only if every line holds.
  */
 #include <stdio.h>
@@ -34,10 +35,10 @@ static int line(int ok, const char *what) {
 /* ---- Part 3: many levels against one ------------------------------------ */
 enum { SHARD = 1 << 18, MAXL = 48, FLIPS = 100 };
 
-/* Level 0 closes spans over the bytes; each level above closes spans over the
- * level below it. Returns the number of levels built. */
-static int build_levels(const uint8_t *buf, size_t n, int w, mtess_level_t *lv) {
-    int nl = 0;
+/* Level 0 closes spans over the bytes at width w0; each level above closes
+ * spans over the level below it at width wu. Returns the number of levels. */
+static int build_levels(const uint8_t *buf, size_t n, int w0, int wu, mtess_level_t *lv) {
+    int nl = 0, w = w0;
     size_t k = n;
     const uint64_t *below = NULL;
     while (nl < MAXL && k > 1) {
@@ -56,6 +57,7 @@ static int build_levels(const uint8_t *buf, size_t n, int w, mtess_level_t *lv) 
         }
         below = lv[nl].cw;
         nl++;
+        w = wu;
         if (lv[nl - 1].n_ep >= k) break;        /* no longer getting shorter */
         k = lv[nl - 1].n_ep;
     }
@@ -68,17 +70,17 @@ static void free_levels(mtess_level_t *lv, int nl) {
 
 typedef struct { int levels, held, missed, none, one_held; size_t cmps, one_cmps; } tally_t;
 
-static tally_t many_against_one(const uint8_t *a, uint8_t *b, int w) {
+static tally_t many_against_one(const uint8_t *a, uint8_t *b, int w0, int wu) {
     static mtess_level_t la[MAXL], lb[MAXL];
     tally_t t = { 0, 0, 0, 0, 0, 0, 0 };
     uint64_t pick = 0x2545F4914F6CDD1DULL;
-    t.levels = build_levels(a, SHARD, w, la);
+    t.levels = build_levels(a, SHARD, w0, wu, la);
     for (int i = 0; i < FLIPS; ++i) {
         pick ^= pick << 13; pick ^= pick >> 7; pick ^= pick << 17;
         size_t hit = (size_t)(pick % SHARD);
         memcpy(b, a, SHARD);
         b[hit] ^= (uint8_t)(1u << ((pick >> 40) % 8));
-        int nb = build_levels(b, SHARD, w, lb);
+        int nb = build_levels(b, SHARD, w0, wu, lb);
         size_t c = 0, lo = 0, hi = 0, c1 = 0, lo1 = 0, hi1 = 0;
         int64_t at = mtess_localize(la, t.levels, lb, nb, &c, &lo, &hi);
         int64_t at1 = mtess_localize(la, 1, lb, 1, &c1, &lo1, &hi1);
@@ -182,7 +184,11 @@ int main(void) {
     /* ---- Part 3: many levels against one --------------------------------- */
     uint8_t *big = malloc(SHARD), *copy = malloc(SHARD);
     for (int i = 0; i < SHARD; ++i) big[i] = next_byte();
-    tally_t t31 = many_against_one(big, copy, 31), t7 = many_against_one(big, copy, 7);
+    tally_t t31 = many_against_one(big, copy, 31, 31), t7 = many_against_one(big, copy, 7, 7);
+    /* The fix: keep width 7 at the bottom, where it makes the bracket narrow,
+     * and give the levels above a wider fingerprint, where a 7-bit collision
+     * hid the change. */
+    tally_t t7_31 = many_against_one(big, copy, 7, 31), t7_15 = many_against_one(big, copy, 7, 15);
     printf("%d single flipped bits in a %d-byte shard, the flat scan of one level against the walk down many:\n", FLIPS, SHARD);
     printf("  width 31, %2d levels: many levels hold the flip %d of %d in %zu comparisons on average; the flat scan %d of %d in %zu\n",
            t31.levels, t31.held, FLIPS, t31.cmps / FLIPS, t31.one_held, FLIPS, t31.one_cmps / FLIPS);
@@ -193,6 +199,14 @@ int main(void) {
     all &= line(t31.held == FLIPS, "at width 31 the walk down many levels brackets it every time as well");
     all &= line(t7.missed + t7.none > 0,
                 "at width 7 it does not: a 7-bit fingerprint can agree over a changed span, and the level below is then started past the change");
+    printf("  width  7 below, 31 above, %2d levels: holds the flip %d of %d in %zu comparisons on average\n",
+           t7_31.levels, t7_31.held, FLIPS, t7_31.cmps / FLIPS);
+    printf("  width  7 below, 15 above, %2d levels: holds the flip %d of %d in %zu comparisons on average\n",
+           t7_15.levels, t7_15.held, FLIPS, t7_15.cmps / FLIPS);
+    all &= line(t7_31.held == FLIPS && t7_31.cmps * 10 < t7.one_cmps,
+                "width 7 below and 31 above: every flip held, at width 7's narrow bracket, in a tenth of the flat scan's comparisons or less");
+    all &= line(t7_15.held == FLIPS && t7_15.cmps * 100 < t7.one_cmps,
+                "width 7 below and 15 above: every flip held here in a hundredth of them or less (a 15-bit fingerprint can still collide: 1 miss in 2,000 flips in a 2 MiB run)");
     free(big); free(copy);
     printf("%s\n", all ? "PASS  every line above holds."
                        : "FAIL  a line above is BROKEN.");

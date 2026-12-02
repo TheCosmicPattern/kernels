@@ -28,13 +28,13 @@ Five small, self-contained C files. Each one does a specific job on the weights 
 
 Some entries name the author's own working records — a liability ledger, a footing ledger, and the small programs that generate these pages from them. **Those are not published.** They are named so that each entry stays traceable on the author's side, and nothing here depends on your being able to open them: every claim made about *this* repository can be checked against *this* repository, with the commands in its `README.md`.
 
-On 2026-12-02 this repository has **6 open**, **30 fixed** and **1 withdrawn** entries.
+On 2026-12-02 this repository has **7 open**, **30 fixed** and **1 withdrawn** entries.
 
 A **withdrawn** entry is one the author filed and then took back, because the defect it alleged was not a defect. They are kept, with their grounds, for the same reason the fixed ones are: a reader deciding whether to trust this record is owed the times it was wrong *about itself*, not only the times the mathematics was wrong.
 
 ---
 
-## Still open (6)
+## Still open (7)
 
 ### `L36` — a result claimed that is not actually runnable here
 
@@ -111,6 +111,28 @@ A **withdrawn** entry is one the author filed and then took back, because the de
 **How it is known.** The repository as cloned fresh from the host on 2026-12-01: its self-test passes; bin/scan_public_repos.py finds no personal mark in its files, its author and committer strings or its commit messages. Four iterations are in its history and in the scratch record, each from reading the previous run by hand: a search on twelve terms named the wrong catalogue entries; a term-by-term comparison then showed where look-alikes part; an independent computation showed two differently defined sequences agreeing for 53 terms and parting at the 54th, which no search of listed terms can see, so agreement stopped being called identity; and three bugs found by running were fixed. Against the catalogue dump of 2026-10-17: 56 sequences, 40 agreeing with a catalogued one on every comparable term, 10 differing after an opening run, 3 agreeing too briefly to mean anything, 3 absent.
 
 **The fix.** DONE: the product is public, with a front page, a licence, a notice that it carries no catalogue data, a CI workflow, and a page listing each claim with the command that produces it and what was checked by hand. The identity gate reads its tree and passes. A rule is saved in this session's memory: a turn does not end while a queue row is open, mine and unblocked, and bin/owed.py --mine is run before one ends. OPEN, AND QUEUED WITH THE COMMAND THAT DECIDES EACH: its CI result on the host; the scene and its alignments in the sense the author's method gives those words, which waits on reading that method's specification; and the three absent sequences, which were not checked against the live catalogue and whose submission would be the author's act. LATER THE SAME DAY, WITHOUT STOPPING: its first CI run on the host failed before any test ran, because the oldest Python it asked for is no longer offered there; fixed, and all four jobs pass. The scene is now read in the terms of the author's method, each as a computed quantity: the tableau of digits, the digits excluded, the ties, the separation, the alignment of blocks with the all-top-digits value, and the long-division step as view, lift and remainder. AND IT FOUND SOMETHING. Its digit-sum rule matched, on every listed term, two catalogued sequences defined by an iterated process that mentions no digits. Tested without the catalogue in 11,292 cases over four bases with no exception, then proved for every base by reading one long-division step backwards: the proof is in the repository. For base 2 the catalogue already records it, in a formula added in May 2026. For base 3 the entry, read in full from the archived export of 2026-10-17, has no formula line. THE AUTHOR'S: whether to offer that formula to the catalogue, which needs an account there and a look at the live entry first; nothing was sent anywhere.
+
+### `L95` — working_practice
+
+*Severity: high. Standing: open.*
+
+**Where.** the kernels tree as pushed 2026-12-02 (README, docs, src/bf16wind.c, include/bf16_wind13.h, include/mersenne_tess.h, include/bf16_secded_inplace.h, POSTMORTEM, RFC, NOTICE, CITATION, OPEN_STATEMENTS); the riemann export held since 63c5d97; payload/rubicon_publication/LINE_MAP.md (O46); the message to Taking Stock left to the author's settings
+
+**What is wrong.** WHERE THE READ FOUND SOMETHING WRONG OR MISSING, GIT RETREATED INSTEAD OF IMPROVING. The author (GL#15): "everywhere you RETREATED, GO BACK IN and BESPOKE IMPROVE WITH THE LATEST IMPROVEMENTS AND FINDINGS". The retreats, each with what improves it: (1) the documented bf16wind inspect was deleted from the comment; build it. (2) the 1 KiB accumulator was called unverified; check it. (3) the 1.7B figure was ruled not a row measurement and left; measure real rows of every checkpoint on disk with inspect, and the 1.7B rows once it is on disk. (4) the postmortem's survivors and the line's other results were dropped or sent to the write-up; restore them with today's reproduced figures and their provenance. (5) five pieces of the line were listed as not in this repository (output-vocabulary prescreen, interval GEMV, ARM64 cast kernel, NaN-healing SECDED, folded RoPE); read their sources and bring in each that can stand as one file. (6) NOTICE and CITATION lost what (5) restores. (7) the shard localizer's stacked levels miss at width 7 and the descent was left to another session; fix the descent. (8) the in-place code's 43,680 three-bit miscorrections were stated and left; find whether the code's own redundancy can refuse them. (9) the zlib, lzma and FP32-drift figures were marked measured elsewhere; make a command in the tree print them. (10) the pack speed was left at a day's figure not reproduced; measure it again. (11) the riemann export was held round after round while its source moved; export it at a verified commit. (12) the Rubicon line map was left part-written. (13) the message to Taking Stock was left to the author's permission settings; deliver it by a route that works.
+
+**How it is known.** GL#15 verbatim in GIT_LEAD.md; L94 and the kernels commits of 2026-12-02 record each retreat as made
+
+**The fix.** OPEN. Worked in the order above, each closed by the command or file that settles it. PROGRESS 2026-12-02: (1) built and run: SmolLM2-135M-Instruct 211 tensors, 204,672 rows, widest span 28, 13.0122 bits per weight, 0 bit errors in under a second; Qwen3-0.6B-4bit 394 bfloat16 tensors (quantization scales and biases), 992,000 rows, widest span 5; DeepSeek-V2-Lite-Chat-4bit holds no bfloat16 tensor (float16). (2) the check found the accumulator wrong on exact zeros and subnormals, which it read with an implicit leading one; fixed as the exact dot product does it. PROGRESS 2026-12-02, later: (1) DONE, inspect in bf16wind.c, documented, and run on malformed files (a byte range past the end and a wrong shape skipped, an absurd header length refused). (2) DONE, the accumulator fixed and checked in the example (65 of 65 rows, every bucket exact; the shipped version fails the same check, 64 of 65). (3) PARTLY: every checkpoint on disk measured by inspect; SmolLM2-1.7B is not on this machine. (4)
+
+**What was done.** DONE in POSTMORTEM: what survived, each figure with its command; the line's five research results listed with figures and where they live. (7)
+
+**What was done.** DONE: width 7 below and 31 above held 100 of 100 flips here and 2,000 of 2,000 in 2 MiB (2,521 comparisons against 527,223); 7 and 15, 1,999 of 2,000 in 100; in the example and the page. (8)
+
+**What was done.** DONE as far as distance 4 allows: the reserved bit 31 is a rectangle check covered by a 24-bit CRC; exhaustively the wrongly repaired triples fall from 43,680 to 31,136 with every single repaired and every double flagged; old-encoded data reads as a corrupt code (2,000 of 2,000 in a test), never altered. Found on the way: the zero-wipe CRC was printed as 0x48 and computes to 0x44 (0x88 at 24 bits); now printed as computed. (9)
+
+**What was done.** DONE: make verify prints the float32 drift (exact 2 in 24 of 24 orders, float32 0, 1 or 2) and shuffles the long row, which it had only reversed though its page said shuffled; tools/compare_compressors.py on the whole of SmolLM2-135M-Instruct: winding 13.0122, zlib -9 12.7084, lzma 11.3380 bits per weight. (10)
+
+**Where it stands now.** DONE: six runs, 504 to 991 MB/s under load average 25. OPEN: (3) the 1.7B rows, (5) the five research pieces brought in as files (the prescreen first, rebuilt with exact bounds), (6) NOTICE and CITATION after (5), (11) riemann, (12) O46, (13) Taking Stock.
 
 ---
 

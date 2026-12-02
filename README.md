@@ -25,7 +25,13 @@ make examples      # build and run the smallest program that uses each header
 ```
 
 Each command exits non-zero if anything it checks stops holding. They need a C99
-compiler and nothing else, and together take a few seconds.
+compiler and nothing else, and together take a few seconds. With a checkpoint
+on disk (none is distributed here), two more commands measure it whole:
+
+```bash
+./bf16wind inspect model.safetensors                     # every 2D bfloat16 row: span, packed size, round trip
+python3 tools/compare_compressors.py model.safetensors   # the same tensors under zlib -9 and lzma (standard library only)
+```
 
 ---
 
@@ -33,25 +39,27 @@ compiler and nothing else, and together take a few seconds.
 
 | header | what it does | measured |
 | :--- | :--- | :--- |
-| [`bf16_wind13.h`](include/bf16_wind13.h) | lossless `bfloat16` row storage by relative-exponent winding, with `O(1)` row access | **`13.01` bits/weight**, `0` outliers, `0` bit errors, `937 B` row stride, `355`–`447 MB/s` pack+unpack over five runs of `make verify` on `2026-12-01` with other work running on the machine (an earlier run recorded `1156 MB/s`; it was not reproduced that day) — against `zlib -9` at `12.80` and `lzma` at `11.98`, both of which lose random access |
-| [`exact_dot_f40.h`](include/exact_dot_f40.h) | multi-stage carry-save integer dot product with a sticky tail and certified-rounding early exit | **`0.0` drift across all `24` column permutations** (FP32 MAC drifts up to `2.0`); exact `2^-41` recovery under catastrophic cancellation; exact across `200` octaves including the `bfloat16` subnormal `2^-133` |
-| [`bf16_secded_inplace.h`](include/bf16_secded_inplace.h) | single-error-correcting, double-error-detecting code carried **in the two lowest mantissa bits of every weight**: no bytes are added, and the weights change | **`0` extra storage bytes**, at the cost of two mantissa bits per weight (mean change `0.68%`, largest `2.34%`, in the run of `make examples`); `560/560` weight-3 burst separation; `10000/10000` 1-bit repairs; `10000/10000` 2-bit detections with **`0` silent miscorrections**; beyond two bits it is not a guarantee: of all `1,848,224` three-bit faults in a block, `43,680` are "repaired" wrongly (in `make examples`) |
-| [`mersenne_tess.h`](include/mersenne_tess.h) | locate which bytes of a large shard changed, divide-free and multiply-free | exact `F(a‖b) = rotl(F(a), \|b\|) ⊕ F(b)` across a `294,912`-byte split. In `make examples`, on a 256 KiB shard and 100 single flipped bits: the flat scan of one level of spans brackets the flip every time; stacked levels at width 7 take 2,615 comparisons on average against 66,380 and **miss the flip in 14 of 100 trials**; at width 31 they are always right and save almost nothing. An earlier figure here (`103` comparisons against `15,547` on a 10 MB model file) came from a harness that is not in this repository and is withdrawn until a command reproduces it |
+| [`bf16_wind13.h`](include/bf16_wind13.h) | lossless `bfloat16` row storage by relative-exponent winding, with `O(1)` row access | on the whole of `SmolLM2-135M-Instruct` (`bf16wind inspect`): **`13.0122` bits/weight**, all `204,672` rows fit (widest span `28`), `0` bit errors — against `zlib -9` at `12.7084` and `lzma` at `11.3380` on the same tensors (`tools/compare_compressors.py`), both of which lose random access; `937 B` stride for a 576-weight row; `504`–`991 MB/s` pack+unpack over six runs of `make verify` on `2026-12-02` with the machine loaded (an earlier run recorded `1156 MB/s`) |
+| [`exact_dot_f40.h`](include/exact_dot_f40.h) | multi-stage carry-save integer dot product with a sticky tail and certified-rounding early exit | **`0.0` drift across all `24` column permutations**, where a float32 accumulator gives `0`, `1` or `2` on a row whose exact sum is `2` (both printed by `make verify`); exact `2^-41` recovery under catastrophic cancellation; exact across `200` octaves including the `bfloat16` subnormal `2^-133` |
+| [`bf16_secded_inplace.h`](include/bf16_secded_inplace.h) | single-error-correcting, double-error-detecting code carried **in the two lowest mantissa bits of every weight**: no bytes are added, and the weights change | **`0` extra storage bytes**, at the cost of two mantissa bits per weight (mean change `0.70%`, largest `2.34%`, in the run of `make examples`); all `224` 1-bit faults of a block repaired and all `24,976` 2-bit faults flagged, exhaustively; beyond two bits it is not a guarantee, as for any code of distance 4: of all `1,848,224` three-bit faults in a block, `31,136` are "repaired" wrongly — `12,544` fewer than before its spare bit became a rectangle check on `2026-12-02` (in `make examples`) |
+| [`mersenne_tess.h`](include/mersenne_tess.h) | locate which bytes of a large shard changed, divide-free and multiply-free | exact `F(a‖b) = rotl(F(a), \|b\|) ⊕ F(b)` across a `294,912`-byte split. In `make examples`, on a 256 KiB shard and 100 single flipped bits: the flat scan of one level of spans brackets the flip every time; stacked levels at width 7 throughout **miss the flip in 14 of 100 trials**; **width 7 at the bottom and 31 above hold it in 100 of 100, in `2,267` comparisons on average against `66,380`** (and `2,000` of `2,000` in a 2 MiB shard, `2,521` against `527,223`). An earlier figure here (`103` comparisons against `15,547` on a 10 MB model file) came from a harness that is not in this repository and is withdrawn until a command reproduces it |
 | [`epoch_stream.h`](include/epoch_stream.h) | framing for a byte stream that can be entered anywhere from a saved 2-byte state | **`1.000×`** — bijective, so framing costs nothing; damage stays local (a changed byte spoils one or two decoded bytes, a lost one at most one) but is **not detected**; `15/15` non-zero section shifts reported by its three-way split |
 
 `make verify` prints, on your machine: the bits per weight, the widest row
 span (a row that does not fit stops it with an error), the row stride and the
-pack speed; the permutation, cancellation and
+pack speed; the permutation, float32, cancellation and
 200-octave results; all four error-correction counts; the composition law
 across the 294,912-byte split; and the framing round trip and the split's
 section-shift count. If
 one of those does not reproduce, that is the bug report this repository most
 wants.
 
-The comparisons with `zlib` and `lzma` and the FP32 drift figure were measured
-separately, on the model files named below, and are **not** printed by
-`make verify`. Until `2026-12-01` this paragraph said every number above was.
-The shard localizer's comparison counts are printed by `make examples`.
+The whole-checkpoint figures are printed by `bf16wind inspect` and
+`tools/compare_compressors.py` on a checkpoint you supply; the shard
+localizer's comparison counts and the error-correction counts by
+`make examples`. Until `2026-12-02` the compressor comparison (`12.80` and
+`11.98` bits per weight, on a block of `SmolLM2-1.7B-Instruct`) and the float32
+figure came from runs outside this repository.
 
 **Deciding whether to drop one file into your own project?** Each header gets a
 page of its own: what it computes, the smallest program that uses it
@@ -103,7 +111,8 @@ removed `0.0%` of rows (the repair was a two-stage mean-centered cascade), and
 blind layer-norm pairing reaches `28/30` layers, not `30/30` — two interior
 layers are genuinely ambiguous without metadata. The fourth is in the table
 above: the shard localizer's stacked levels at width 7 miss a flipped bit in
-14 of 100 trials.
+14 of 100 trials, repaired by giving the levels above the bottom a wider
+fingerprint.
 
 ---
 
@@ -122,17 +131,17 @@ says so in its first line, so the suite is runnable with nothing downloaded.
 
 ## Related, and not claimed here
 
-Two further results are real and measured but **are not in this repository**,
-because they are not yet extractable as standalone code, and an unrunnable claim
-has no place in a repository whose whole premise is that you can run everything:
-
-- a two-stage mean-centered exact Cauchy–Schwarz prescreen for the output
-  vocabulary projection — `51.26%` mean multiply-accumulate skip with
-  **certified-exact** argmax;
-- an interval-certified GEMV skipping `63.0%` of tiers with exact argmax.
-
-Both are described in the write-up with their conditions. When they can be shipped
-as single files that compile and run alone, they will be, and not before.
+Five further results of the same line were measured with the author's research
+code and **are not yet in this repository** as files that run alone: an exact
+output-vocabulary argmax that skips about half the multiply-accumulates (`51.26%`
+on `SmolLM2-135M-Instruct`), an interval-certified GEMV (`63.0%` of tiers
+skipped), an ARM64 cast kernel in one instruction-cache line (`1.92×` Apple
+Accelerate on one core), SECDED healing of quantization scales, and folded
+rotary positions with a one-bit cocycle. [`docs/POSTMORTEM.md`](docs/POSTMORTEM.md)
+lists each with its figures and where it lives. Each is being brought in as a
+single file with its own example; the first, the output-vocabulary prescreen, is
+being rebuilt with exact bounds, because the research version compares
+floating-point bounds with a small slack.
 
 ---
 

@@ -2,7 +2,7 @@
 
 This page records the results that did not work, with the numbers they were measured at, because they are what decided the design of everything in this repository. Except where a section points to a program that ships here, the runs below are not in this repository: they were made with research code that is not extractable as standalone files, on the checkpoints named in the [README](../README.md#measurement-conditions). Where a figure can be checked against something you can run or read, the page says how; where it cannot, it says so.
 
-An earlier draft of this page, written before this repository was assembled, also listed what survived, with figures for each header. Several of those figures were wrong or were not reproducible from anything here (one said the error-correcting code sits in unused exponent slots; it sits in the two lowest mantissa bits). The surviving headers are now described only on the [front page](../README.md) and on their own pages under `docs/`, where every behaviour is a line printed by a program that ships.
+An earlier draft of this page, written before this repository was assembled, also listed what survived, with figures for each header. Several of those figures were wrong or were not reproducible from anything here (one said the error-correcting code sits in unused exponent slots; it sits in the two lowest mantissa bits). What survived is listed again below, each figure with the command in this repository that prints it.
 
 ## 1. Hamming codes on mantissas
 
@@ -22,7 +22,7 @@ Hence the rule every header here follows: **order-preserving structures for magn
 
 ## 2. A one-stage bound that pruned nothing
 
-A Cauchy–Schwarz bound on the output-vocabulary projection, applied in one stage to `576`-dimensional embeddings, removed `0.0%` of the vocabulary rows: the embeddings are close to isotropic, so the bound is never tight enough. Centring on the mean and bounding in two stages repaired it (`48.98%` to `51.26%` of the multiply-accumulates skipped, with the argmax exact by certificate). That repair is one of the two results the front page lists as real and **not** in this repository.
+A Cauchy–Schwarz bound on the output-vocabulary projection, applied in one stage to `576`-dimensional embeddings, removed `0.0%` of the vocabulary rows: the embeddings are close to isotropic, so the bound is never tight enough. Centring on the mean and bounding in two stages repaired it (`48.98%` to `51.26%` of the multiply-accumulates skipped, with the argmax unchanged). That repair is the first row of the table of research results below; its bounds are still floating-point there, and the version being brought into this repository makes them exact.
 
 ## 3. Pairing normalization layers without names
 
@@ -30,10 +30,36 @@ Identifying which normalization weights belong to which layer, from the tensors 
 
 ## 4. Stacked levels in the shard localizer
 
-The shard localizer folds a file at several widths and compares the folds level by level to find a changed byte. The draft reported that at width 7 the stacked levels localized `23` of `25` single flipped bits (`92%`), with a comparison count that came from a harness that is not in this repository and is withdrawn. The run that ships, `make examples`, measures it here: on a 256 KiB shard and 100 single flipped bits, stacked levels at width 7 **miss the flip in 14 of the 100 trials**; at width 31 they are always right and save almost nothing; the flat scan of one level always brackets it. See [`docs/mersenne_tess.md`](mersenne_tess.md).
+The shard localizer folds a file at several widths and compares the folds level by level to find a changed byte. The draft reported that at width 7 the stacked levels localized `23` of `25` single flipped bits (`92%`), with a comparison count that came from a harness that is not in this repository and is withdrawn. The run that ships, `make examples`, measures it here: on a 256 KiB shard and 100 single flipped bits, stacked levels at width 7 **miss the flip in 14 of the 100 trials**; at width 31 they are always right and save almost nothing; the flat scan of one level always brackets it.
+
+**Repaired, 2026-12-02.** The collision that hides a change happens in the levels above the bottom, so those levels get a wider fingerprint and the bottom keeps width 7's few-byte bracket. Width 7 below and 31 above held the flip in 100 of 100 trials in 2,267 comparisons on average, against 66,380 for the flat scan, and in 2,000 of 2,000 in a 2 MiB shard (2,521 against 527,223). Width 7 below and 15 above took 70 comparisons and missed once in 2,000. `make examples` prints the first two; see [`docs/mersenne_tess.md`](mersenne_tess.md).
+
+## What survived
+
+Each figure is printed by the command named, on the machine you run it on.
+
+| header | what it is for | what the repository prints |
+| :--- | :--- | :--- |
+| [`bf16_wind13.h`](bf16_wind13.md) | lossless bfloat16 rows at 13 bits a weight, each row at a fixed offset | `bf16wind inspect` on `SmolLM2-135M-Instruct`: all 204,672 rows fit, widest span 28, 13.0122 bits per weight, 0 bit errors; `make examples`: the 1 KiB accumulator's 64 bucket sums exact on 65 rows |
+| [`exact_dot_f40.h`](exact_dot_f40.md) | an exact dot product of bfloat16 weights and float32 inputs, the same in every column order | `make verify`: 24 of 24 orders bit-identical where float32 gives 0, 1 or 2 for an exact 2; `2^-41` recovered under cancellation; `make examples`: a row rounded wrongly until 2026-12-01, now right in nine stages |
+| [`bf16_secded_inplace.h`](bf16_secded_inplace.md) | single-error correction and double-error detection in the two lowest mantissa bits, no bytes added | `make examples`: 224 of 224 single faults repaired, 24,976 of 24,976 double faults flagged, 31,136 of 1,848,224 triple faults repaired wrongly (43,680 before the rectangle bit) |
+| [`mersenne_tess.h`](mersenne_tess.md) | finding which bytes of a large file changed | `make examples`: the composition law at 43 split points and three widths; width 7 below and 31 above, 100 of 100 flips held in 2,267 comparisons against 66,380 |
+| [`epoch_stream.h`](epoch_stream.md) | a byte stream that can be entered anywhere, at no cost in size | `make examples`: 256 different framed bytes in each of 65,536 states; a damaged byte spoils at most two decoded bytes |
+
+## Measured in the research code, not yet in this repository
+
+These are the author's measurements with research code that is not extracted as standalone files. They are not re-run here, and a reader cannot run them from this repository. Bringing each in as one file that compiles and runs alone, with its own example, is open work; until then they carry no more than the record that they were measured.
+
+| result | as measured | where it lives |
+| :--- | :--- | :--- |
+| exact output-vocabulary argmax with a two-stage mean-centred Cauchy–Schwarz prescreen | `48.98%` to `51.26%` of the multiply-accumulates skipped on `SmolLM2-135M-Instruct` (`d = 576`, vocabulary `49,152`), 7 to 207 rows surviving, the argmax unchanged | the research tree's model interlay; its bounds there are floating-point with a small slack, so "certified" needs exact bounds before it ships |
+| an interval-certified GEMV | `63.0%` of tiers skipped with the argmax unchanged | the research tree's fold directory |
+| an ARM64 float-cast kernel in one 128-byte instruction-cache line | 31 instructions in 124 bytes; `0.169 ns` a word against `0.3253` for Apple Accelerate on one core (1.92×), over all 211 2D tensors of `SmolLM2-135M` | the research tree's fold directory (assembly) |
+| SECDED healing of quantization scales | 6 injected NaNs healed to 0 in 1.1–1.9 ms in `DeepSeek-V2-Lite` layer 12; 4 tampered partner parities caught | the research tree's model interlay |
+| folded rotary positions with a one-bit chirality cocycle | 0 out-of-distribution angles to 131,072 tokens; cross-wall tear `8.88e-15` against `3.46`–`11.82` with the fold alone; rank-0 recall on `SmolLM2-135M` with a 368 KB key-value cache against 7.08 MB | the research tree's engine and benchmarks |
 
 ## What to take from it
 
 **Never measure ordered magnitudes with an unordered code metric.** Keep ordered quantities on ordered carriers and give finite-field parity the jobs that do not care about order.
 
-**A component that does nothing alone may still be needed.** The one-stage bound in section 2 pruned nothing; the same bound inside a two-stage cascade skips half the work. When an ablation shows a part doing nothing, check whether it was removed from the whole path or from a stub. (The draft supported this with further figures from key-value-cache experiments; those are not in this repository and are left to the write-up.)
+**A component that does nothing alone may still be needed.** The one-stage bound in section 2 pruned nothing; the same bound inside a two-stage cascade skips half the work. When an ablation shows a part doing nothing, check whether it was removed from the whole path or from a stub. The folded rotary positions in the table above are the sharpest case: folding the position index alone across the 2,048-token wall leaves a dot-product tear of `3.46` to `11.82`, and adding the one-bit chirality cocycle takes the same tear to `8.88e-15`.

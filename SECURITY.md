@@ -4,7 +4,8 @@
 
 - **Dependencies.** The headers include `<stddef.h>` and `<stdint.h>` only.
   `src/bf16wind.c` and the examples add the C standard library for printing,
-  timing and reading a file. Nothing links a third-party library.
+  timing and reading a file; `tools/compare_compressors.py` uses Python's
+  standard library only. Nothing links a third-party library.
 - **No model weights are distributed.** This repository contains no checkpoint
   data (see `.gitignore` and `NOTICE`). The measurements on the front page were
   taken against publicly distributed checkpoints obtained separately under
@@ -13,10 +14,15 @@
   `.safetensors` file's first eight bytes as the length of its header, skips
   the header without parsing it, and reads `256 × 576` weights after it. A
   header length over 100,000,000 bytes, a failed seek or a short read makes it
-  use generated weights instead and say so on its first line. Nothing else in
-  the repository reads a file except `bf16wind pack` and `unpack`, which read
-  the raw files they are given. If you find a read that is not bounded, that is
-  a bug worth reporting (see below).
+  use generated weights instead and say so on its first line. `bf16wind inspect`
+  reads the header length, refuses one that does not fit the file, reads only
+  what the JSON header needs (each tensor's dtype, shape and byte range), and
+  skips any tensor whose byte range lies past the end of the file or does not
+  match its shape; a malformed file of each kind was run through it on
+  2026-12-02. `bf16wind pack` and `unpack` read the raw files they are given
+  and stop at a short read. `tools/compare_compressors.py` checks the same
+  ranges. If you find a read that is not bounded, that is a bug worth reporting
+  (see below).
 - **Deterministic local computation.** Nothing here opens a socket, runs a
   shell command or loads code at run time.
 - **Compiled artifacts are not committed.** CI builds from source and runs the

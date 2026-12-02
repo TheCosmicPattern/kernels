@@ -100,10 +100,12 @@ int main(void) {
                 "all 24,976 two-bit faults are flagged and none is miscorrected");
 
     /* ---- Every three-bit fault in the protected bits of one block ---------- */
-    /* Beyond two bits the code no longer guarantees detection. Two flips in one
-     * weight and one in another weight at one of the same bit positions cancel
-     * to a single flipped bit in the parity word, with odd parity at the second
-     * weight: the decoder then "repairs" a bit there that was never flipped. */
+    /* Beyond two bits the code no longer guarantees detection, and no code of
+     * distance 4 can: two flips in one weight and one in another at one of the
+     * same bit positions differ from a single flip by a 2x2 rectangle of bits,
+     * which leaves every row and column parity as one flip would. The decoder
+     * then "repairs" a bit that was never flipped, unless the rectangle bit
+     * (bit 31 of the code) sees the rectangle. */
     long triples = 0, t_flagged = 0, t_wrong = 0, t_missed = 0;
     for (int p = 0; p < 224; ++p) for (int q = p + 1; q < 224; ++q) for (int r = q + 1; r < 224; ++r) {
         memcpy(work, row, 64 * sizeof work[0]);
@@ -118,8 +120,22 @@ int main(void) {
     }
     printf("three-bit faults in one block: %ld triples; %ld flagged, %ld wrongly \"repaired\", %ld not noticed\n",
            triples, t_flagged, t_wrong, t_missed);
-    all &= line(triples == 1848224 && t_missed == 0 && t_wrong == 43680 && t_flagged + t_wrong == triples,
-                "every three-bit fault is noticed, but 43,680 of them (two flips in one weight, one in another at a shared bit) are \"repaired\" wrongly");
+    all &= line(triples == 1848224 && t_missed == 0 && t_wrong == 31136 && t_flagged + t_wrong == triples,
+                "every three-bit fault is noticed, but 31,136 of them (two flips in one weight, one in another at a shared bit) are \"repaired\" wrongly");
+    /* The rectangle bit's share: of those 43,680 shaped faults, the ones whose two
+     * weights differ in index parity and whose two bits differ in position parity
+     * are refused. Counted here directly from the shape, as the twin of the line above. */
+    long shaped = 0, refusable = 0;
+    for (int a = 0; a < 16; ++a) for (int b = 0; b < 16; ++b) if (a != b)
+        for (int i = 0; i < 14; ++i) for (int j = 0; j < 14; ++j) if (i != j) {
+            /* weight a flips bits i and j, weight b flips bit j: read as one flip at (b, i) */
+            shaped++;
+            if (((a ^ b) & 1) && ((i ^ j) & 1)) refusable++;
+        }
+    printf("  of the %ld triples of that shape, %ld put their rectangle across odd and even on both sides, and the rectangle bit refuses them\n",
+           shaped, refusable);
+    all &= line(shaped == 43680 && shaped - refusable == 31136,
+                "the reserved bit, now a rectangle check, refuses 12,544 of the 43,680; the rest differ from one flip by a rectangle it cannot see");
 
     /* ---- A fault in the two low bits, where the partner's code lives -------- */
     memcpy(work, row, sizeof work);

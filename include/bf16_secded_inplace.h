@@ -5,7 +5,7 @@
  * Overview:
  *   Protects the catastrophic upper 14 bits (sign, 8-bit exponent, top 5 mantissa bits)
  *   of every 16-weight bfloat16 block using ZERO extra bytes of storage, by storing a
- *   31-bit self-authenticated transverse SECDED + GF(16)-cubic parity codeword across
+ *   32-bit self-authenticated transverse SECDED + GF(16)-cubic parity codeword across
  *   the 2 lowest mantissa bits (b0..b1) of its adjacent partner 16-weight block.
  *
  * Honest Engineering Trade-Off (Scope Guard):
@@ -24,9 +24,15 @@
  *   bits 19..22 ( 4b) : POS4_CUBE = XOR_{k=0..15} (parity(W_blk[k] >> 2) ? GF16_CUBE[k] : 0)
  *                       Satisfies (a^b^c)^3 ^ a^3 ^ b^3 ^ c^3 = (a^b)(b^c)(c^a) != 0 in GF(16)
  *                       across all C(16,3) = 560 distinct 3-weight triples!
- *   bits 23..30 ( 8b) : CRC8      = CRC-8 (poly 0x07, IV 0xA5) over bits 0..22
+ *   bits 23..30 ( 8b) : CRC8      = CRC-8 (poly 0x07, IV 0xA5) over RECT and bits 0..22
  *                       Nonzero IV catches all-zero memory wipes and partner parity tampering!
- *   bit  31     ( 1b) : RESERVED  = 0
+ *   bit  31     ( 1b) : RECT      = parity of XOR_{k odd} ((W_blk[k] >> 2) & 0x2AAA): a 2x2
+ *                       rectangle of flips (two weights, two bit positions) that changes
+ *                       no row or column parity changes this bit whenever the two weights
+ *                       differ in index parity and the two bits in position parity.
+ *                       The CRC covers it (24 bits: RECT, then bits 22..0). Until 2026-12-02
+ *                       this bit was reserved and the CRC covered 23 bits; data encoded
+ *                       then reads as a corrupt code and must be encoded again.
  *
  * Four Exhaustive Outcomes:
  *   BF16_ECC_CLEAN           (0): CRC8 valid, all syndromes 0 -> block untouched.
@@ -34,8 +40,9 @@
  *   BF16_ECC_MULTI_DETECTED  (2): CRC8 valid, a fault that is not one flip -> flagged. Every 2-bit
  *                                 fault is flagged; some 3-bit faults are not: two flips in one
  *                                 weight and one in another at a shared bit read as one flip and
- *                                 are "repaired" wrongly (43,680 of the 1,848,224 triples in a block;
- *                                 examples/bf16_secded_inplace_example.c).
+ *                                 are "repaired" wrongly (31,136 of the 1,848,224 triples in a block,
+ *                                 down from 43,680 before the rectangle bit; examples/
+ *                                 bf16_secded_inplace_example.c).
  *   BF16_ECC_PARITY_CORRUPT  (3): Partner CRC8 mismatch -> data block left 100% untouched.
  *
  * Dependencies: <stddef.h>, <stdint.h> only (zero libc, zero float, zero mul/div).
@@ -90,7 +97,8 @@ static inline uint32_t bf16_ecc_popcnt14(uint32_t v) {
 }
 
 /* Branchless CRC-8 (polynomial 0x07, IV 0xA5) over 23-bit payload.
- * Nonzero IV 0xA5 ensures an all-zero wipe produces CRC 0x48 != 0x00. */
+ * Nonzero IV 0xA5 ensures an all-zero wipe does not pass: over zeros this gives 0x44, and the
+ * 24-bit form below 0x88, never 0x00. */
 static inline uint32_t bf16_ecc_crc8_23b(uint32_t payload23) {
     uint32_t crc = 0xA5u;
     for (int i = 22; i >= 0; --i) {
@@ -101,11 +109,25 @@ static inline uint32_t bf16_ecc_crc8_23b(uint32_t payload23) {
     return crc & 0xFFu;
 }
 
-/* Compute the 31-bit self-authenticated transverse SECDED code over blk[0..15] upper 14 bits. */
+/* CRC-8 as above over 24 bits: the rectangle bit first, then payload bits 22..0. */
+static inline uint32_t bf16_ecc_crc8_24b(uint32_t rect1, uint32_t payload23) {
+    uint32_t crc = 0xA5u;
+    uint32_t fb0 = ((crc >> 7) ^ (rect1 & 1u)) & 1u;
+    crc = ((crc << 1) & 0xFFu) ^ (0x07u & ((uint32_t)0u - fb0));
+    for (int i = 22; i >= 0; --i) {
+        uint32_t fb = ((crc >> 7) ^ ((payload23 >> (unsigned)i) & 1u)) & 1u;
+        uint32_t mask = (uint32_t)0u - fb;
+        crc = ((crc << 1) & 0xFFu) ^ (0x07u & mask);
+    }
+    return crc & 0xFFu;
+}
+
+/* Compute the 32-bit self-authenticated transverse SECDED code over blk[0..15] upper 14 bits. */
 static inline uint32_t bf16_ecc_compute_code(const uint16_t blk[16]) {
-    uint32_t p14 = 0u, pos4 = 0u, pall = 0u, pcube = 0u;
+    uint32_t p14 = 0u, pos4 = 0u, pall = 0u, pcube = 0u, rect = 0u;
     for (uint32_t k = 0u; k < 16u; ++k) {
         uint32_t hi = ((uint32_t)blk[k]) >> 2;
+        rect ^= (hi & 0x2AAAu) & ((uint32_t)0u - (k & 1u));
         uint32_t par = bf16_ecc_parity14(hi);
         uint32_t pm = (uint32_t)0u - par;
         p14   ^= hi;
@@ -117,11 +139,12 @@ static inline uint32_t bf16_ecc_compute_code(const uint16_t blk[16]) {
                        | ((pos4 & 0xFu) << 14)
                        | ((pall & 1u) << 18)
                        | ((pcube & 0xFu) << 19);
-    uint32_t crc8 = bf16_ecc_crc8_23b(payload23);
-    return payload23 | (crc8 << 23);
+    uint32_t r = bf16_ecc_parity14(rect);
+    uint32_t crc8 = bf16_ecc_crc8_24b(r, payload23);
+    return payload23 | (crc8 << 23) | (r << 31);
 }
 
-/* Pack / unpack 31-bit code across b0..b1 of 16 partner BF16 weights. */
+/* Pack / unpack the 32-bit code across b0..b1 of 16 partner BF16 weights. */
 static inline void bf16_ecc_pack_lsb2(uint16_t partner[16], uint32_t code31) {
     for (uint32_t k = 0u; k < 16u; ++k) {
         uint32_t bits2 = (code31 >> (k << 1)) & 3u;
@@ -159,14 +182,17 @@ static inline bf16_ecc_status_t bf16_ecc_heal_block(
 ) {
     uint32_t stored = bf16_ecc_unpack_lsb2(partner);
     uint32_t st_pay = stored & 0x7FFFFFu;
+    uint32_t st_r = stored >> 31;
     uint32_t st_crc = (stored >> 23) & 0xFFu;
-    if (st_crc != bf16_ecc_crc8_23b(st_pay)) {
+    if (st_crc != bf16_ecc_crc8_24b(st_r, st_pay)) {
         return BF16_ECC_PARITY_CORRUPT;
     }
 
-    uint32_t live = bf16_ecc_compute_code(blk) & 0x7FFFFFu;
+    uint32_t live_all = bf16_ecc_compute_code(blk);
+    uint32_t live = live_all & 0x7FFFFFu;
     uint32_t diff = live ^ st_pay;
-    if (diff == 0u) {
+    uint32_t drect = (live_all >> 31) ^ st_r;
+    if (diff == 0u && drect == 0u) {
         return BF16_ECC_CLEAN;
     }
 
@@ -177,7 +203,9 @@ static inline bf16_ecc_status_t bf16_ecc_heal_block(
 
     if (dpall == 1u
         && bf16_ecc_popcnt14(dp14) == 1u
-        && dpcube == (uint32_t)BF16_ECC_GF16_CUBE[dpos4]) {
+        && dpcube == (uint32_t)BF16_ECC_GF16_CUBE[dpos4]
+        /* one flip at weight dpos4, bit b changes RECT iff both are odd */
+        && drect == ((dpos4 & 1u) & ((dp14 & 0x2AAAu) != 0u ? 1u : 0u))) {
         uint16_t mask = (uint16_t)(dp14 << 2);
         blk[dpos4] ^= mask;
         if (out_pos)  *out_pos  = dpos4;
