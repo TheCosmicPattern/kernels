@@ -216,6 +216,41 @@ static inline bf16_ecc_status_t bf16_ecc_heal_block(
     return BF16_ECC_MULTI_DETECTED;
 }
 
+/* Heal a block as above and, where that flags a fault it cannot repair, repair a whole-word
+ * overwrite of one weight: if exactly one weight's exponent field lies outside [emin, emax]
+ * (the range the caller knows its weights lie in; exponent field 0 is never counted), the column
+ * parity P14 is that weight's change in its upper 14 bits. It is undone, and the result is kept
+ * only if the whole block then matches the whole stored code, syndromes, CRC and rectangle bit;
+ * otherwise the change is reverted and the block stays flagged. A second weight changed by an
+ * even number of bits at the same time can still pass that test (examples/
+ * bf16_secded_inplace_example.c counts it). */
+static inline bf16_ecc_status_t bf16_ecc_heal_block_ranged(
+    uint16_t blk[16],
+    const uint16_t partner[16],
+    uint32_t emin,
+    uint32_t emax,
+    uint32_t *out_pos,
+    uint16_t *out_mask
+) {
+    bf16_ecc_status_t s = bf16_ecc_heal_block(blk, partner, out_pos, out_mask);
+    if (s != BF16_ECC_MULTI_DETECTED) return s;
+    uint32_t stored = bf16_ecc_unpack_lsb2(partner);
+    uint32_t dp14 = (bf16_ecc_compute_code(blk) ^ stored) & 0x3FFFu;
+    if (dp14 == 0u) return s;
+    uint32_t k_out = 16u, n_out = 0u;
+    for (uint32_t k = 0u; k < 16u; ++k) {
+        uint32_t e = ((uint32_t)blk[k] >> 7) & 0xFFu;
+        if (e != 0u && (e < emin || e > emax)) { k_out = k; n_out++; }
+    }
+    if (n_out != 1u) return s;
+    uint16_t mask = (uint16_t)(dp14 << 2);
+    blk[k_out] ^= mask;
+    if (bf16_ecc_compute_code(blk) != stored) { blk[k_out] ^= mask; return s; }
+    if (out_pos)  *out_pos  = k_out;
+    if (out_mask) *out_mask = mask;
+    return BF16_ECC_REPAIRED;
+}
+
 /* Verify and heal an entire BF16 row of length n_weights (multiple of 32). */
 static inline void bf16_ecc_heal_row(uint16_t *row, size_t n_weights, bf16_ecc_stats_t *st) {
     bf16_ecc_stats_t acc = { 0u, 0u, 0u, 0u };

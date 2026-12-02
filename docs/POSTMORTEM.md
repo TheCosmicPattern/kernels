@@ -53,9 +53,9 @@ These are the author's measurements with research code that is not extracted as 
 
 | result | as measured | where it lives |
 | :--- | :--- | :--- |
-| an interval-certified GEMV | `63.0%` of tiers skipped with the argmax unchanged | the research tree's fold directory |
+| an interval-certified GEMV | `63.0%` of tiers skipped with the argmax unchanged. Measured again on 2026-12-02 with its own code on `SmolLM2-135M-Instruct` and a random input: 48.1% of the exponent tiers skipped on a `576 × 1536` matrix and 58.8% on the `49,152 × 576` output matrix, but the tiers it does sum hold 98.3% and 98.8% of the cells, and it forms every product before it starts. The skipped tiers are the smallest terms; the work saved is one to two percent. [`argmax_prescreen.h`](argmax_prescreen.md) answers the same question and skips 47% of the products. | the research tree's fold directory |
 | an ARM64 float-cast kernel in one 128-byte instruction-cache line | 31 instructions in 124 bytes; `0.169 ns` a word against `0.3253` for Apple Accelerate on one core (1.92×), over all 211 2D tensors of `SmolLM2-135M` | the research tree's fold directory (assembly) |
-| SECDED healing of quantization scales | 6 injected NaNs healed to 0 in 1.1–1.9 ms in `DeepSeek-V2-Lite` layer 12; 4 tampered partner parities caught | the research tree's model interlay |
+| SECDED healing of quantization scales | 6 injected NaNs healed to 0 in 1.1–1.9 ms in `DeepSeek-V2-Lite` layer 12; 4 tampered partner parities caught. Its whole-word repair is now in this repository as `bf16_ecc_heal_block_ranged()`, with the repair kept only if the whole code then matches (96 of 96 overwrites repaired; see the header's page for what it refuses and what it gets wrong). The DeepSeek checkpoint on the measuring machine stores its scales in float16, so the bfloat16 header does not apply to it as shipped. | the research tree's model interlay; `bf16_secded_inplace.h` here |
 | folded rotary positions with a one-bit chirality cocycle | 0 out-of-distribution angles to 131,072 tokens; cross-wall tear `8.88e-15` against `3.46`–`11.82` with the fold alone; rank-0 recall on `SmolLM2-135M` with a 368 KB key-value cache against 7.08 MB | the research tree's engine and benchmarks |
 
 ## What to take from it

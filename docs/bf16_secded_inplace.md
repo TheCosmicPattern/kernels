@@ -42,6 +42,12 @@ three-bit faults in one block: 1848224 triples; 1817088 flagged, 31136 wrongly "
   ok      the reserved bit, now a rectangle check, refuses 12,544 of the 43,680; the rest differ from one flip by a rectangle it cannot see
   ok      a flipped low bit is reported as a corrupt code for the partner block, and is not repaired
   ok      one fault in each block of a pair: both repaired
+one weight overwritten whole, 16 positions x 6 values: plain decoding flags 96 of 96; with the range 112..127 known, 96 of 96 repaired in their upper 14 bits
+  ok      a NaN, an infinity, a huge or a tiny value written over one weight is repaired exactly in its upper 14 bits
+  ok      its two low bits, which hold the partner's code, are not repaired: the partner reports a corrupt code where they changed
+overwrite plus one flipped bit in another in-range weight: 2400 of 2400 refused; plus two flipped bits: 3200 of 10800 refused, 7600 "repaired" wrongly
+  ok      with one more flipped bit elsewhere the whole-code check refuses the repair every time
+  ok      with two more flipped bits in one other weight some repairs pass the check and are wrong: an even change moves no parity
 PASS  every line above holds.
 ```
 
@@ -63,6 +69,8 @@ if (st.multi_detected || st.parity_corrupt) {
 
 `bf16_ecc_heal_block()` does one block and reports which weight and which bit it repaired.
 
+`bf16_ecc_heal_block_ranged(blk, partner, emin, emax, &pos, &mask)` does the same and, where that flags a fault, repairs a weight overwritten whole: a NaN, an infinity, a huge or a tiny value, any number of changed bits. Give it the range of exponent fields the block's weights lie in (here 112 to 127). If exactly one weight is outside it, the column parity is that weight's change; the weight is restored, and the repair is kept only if the whole block then matches the whole stored code. This comes from the author's research code, where it healed injected NaNs in quantization scales; that version kept its repair without the check.
+
 ## The edges
 
 Each row is a line of the run above.
@@ -76,6 +84,8 @@ Each row is a line of the run above.
 | **A flipped bit among the low two** | Those bits are the partner's code. The partner is then reported as having a corrupt code and is left alone; the flipped bit is **not** repaired, and that partner block is unprotected until the row is encoded again. | Treat a corrupt-code report as a reason to reload or re-encode. |
 | **A row whose length is not a multiple of 32** | Blocks are processed in pairs. The weights past the last full pair — 10 of 586 in the run — are neither changed nor protected. | Pad, or protect the remainder some other way. |
 | **One fault in each block of a pair** | Both are repaired. | Nothing. |
+| **One weight overwritten whole** | Plain decoding flags it (96 of 96). With the exponent range known, `bf16_ecc_heal_block_ranged()` restores its upper 14 bits exactly (96 of 96: six values at each of 16 positions). Its two low bits are the partner's code and are not restored, so the partner then reports a corrupt code. | Know the range your weights lie in; re-encode the row after a repair. |
+| **An overwrite and another fault in the same block** | With one more flipped bit in another weight, the whole-code check refuses the repair every time (2,400 of 2,400). With two more flipped bits in one other weight, the parities do not move, and 7,600 of 10,800 such cases are "repaired" wrongly. | Use the ranged repair where a second fault in the same block is unlikely, and confirm a repaired row against a good copy when it matters. |
 
 ## What else is checked
 
