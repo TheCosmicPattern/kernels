@@ -28,25 +28,13 @@ Six small, self-contained C files. Each one does a specific job on the weights o
 
 Some entries name the author's own working records — a liability ledger, a footing ledger, and the small programs that generate these pages from them. **Those are not published.** They are named so that each entry stays traceable on the author's side, and nothing here depends on your being able to open them: every claim made about *this* repository can be checked against *this* repository, with the commands in its `README.md`.
 
-On 2026-12-02 this repository has **7 open**, **30 fixed** and **1 withdrawn** entries.
+On 2026-12-04 this repository has **6 open**, **31 fixed** and **1 withdrawn** entries.
 
 A **withdrawn** entry is one the author filed and then took back, because the defect it alleged was not a defect. They are kept, with their grounds, for the same reason the fixed ones are: a reader deciding whether to trust this record is owed the times it was wrong *about itself*, not only the times the mathematics was wrong.
 
 ---
 
-## Still open (7)
-
-### `L36` — a result claimed that is not actually runnable here
-
-*Severity: medium. Standing: open.*
-
-**Where.** the v0.1 include list
-
-**What is wrong.** The two strongest results in this line -- the two-stage mean-centered exact Cauchy-Schwarz lm_head prescreen (51.26% MAC skip, 100% certified-exact argmax) and the interval-certified GEMV (63.0% tier skip) -- live inside large research modules (native_safetensors_interlay.py, fold/rx_jewel_gemv.py) and are not extractable as standalone code. Shipping them in a repository whose entire premise is that a reader can run everything would put an unrunnable claim on its front page.
-
-**How it is known.** Read both modules 2026-11-29; neither is separable without a real extraction
-
-**The fix.** Scoped OUT of v0.1 and named as not-shipped in the kernels README under 'Related, and not claimed here', with their conditions. They are the subject of the write-up and cited there. The extraction is the next kernels unit: each must become a single file that compiles and runs alone, like the five that did ship. PROGRESS 2026-12-02: the output-vocabulary prescreen is extracted and shipped as include/argmax_prescreen.h with its example, page and measurement tool, and rebuilt with rigorous bounds; the interval-certified GEMV remains to extract.
+## Still open (6)
 
 ### `L70` — accountability
 
@@ -136,7 +124,7 @@ A **withdrawn** entry is one the author filed and then took back, because the de
 
 ---
 
-## Fixed, kept on the record (30)
+## Fixed, kept on the record (31)
 
 Recorded rather than quietly corrected, so that you can see what was wrong and judge the correction for yourself. The author's full entry for each is longer than the summary here.
 
@@ -152,6 +140,7 @@ Recorded rather than quietly corrected, so that you can see what was wrong and j
 | `L30` | a working practice, not a defect in the mathematics | MEDIUM | Each shipping pack opened with a significance table -- what each corpus contributes to and gains from the others. That is promotion: it asserts relevance without proving a relation. One of the packs says so about itself ('the methodology wants a PROVED… |
 | `L34` | work was not under version control | HIGH | The five single-header C99 kernels, the turnkey CLI, the upstream RFC and the shipping pack itself were ALL UNTRACKED. The lead deliverables of the line this launch leads with were not in version control -- one rm -rf from gone, with no history, nothing to… |
 | `L35` | internal shorthand left in a document meant for others | HIGH | The shipped CLI's own stdout carried internal vocabulary: it printed 'ALL 5 SPEAR-2 C99 HEADERS VERIFIED IN 6-ASPECT SCENE EQUIPOISE' as its final line, and a 'Law-4 Codeword-Slip Guard ... (FOR^AFT^UN == WHOLE)' row. That is the FIRST THING a reader sees… |
+| `L36` | a result claimed that is not actually runnable here | MEDIUM | The two strongest results in this line -- the two-stage mean-centered exact Cauchy-Schwarz lm_head prescreen (51.26% MAC skip, 100% certified-exact argmax) and the interval-certified GEMV (63.0% tier skip) -- live inside large research modules… |
 | `L40` | the author's own check was wrong | LOW | The dossiers vocabulary check flagged my own disclosure prose: the tooling did not `supply` the method, and the release gates `enforce` it, are verbs that credit a tool with agency under the standing rule. It failed make verify on the file I had just added. |
 | `L53` | documents that correct each other, read in the wrong order | BLOCKER | I read a stack of superseding documents in FORWARD order and took the oldest layer as authoritative, then built three liabilities (L11, L18, L52), a vocabulary gate and roughly thirty declared retype pairs on top of it -- retyping the author's live… |
 | `L59` | gate_gap | MEDIUM | No check asked whether a tracked file is well-formed, or how large a push is. Seven checks covered hygiene, vocabulary, counts, privacy, links and each repository's own mathematics; a data file with a trailing comma, a script that does not compile or a… |

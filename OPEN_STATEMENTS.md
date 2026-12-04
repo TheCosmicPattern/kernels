@@ -55,7 +55,7 @@ These are pieces of the same line of work whose code is not in this repository. 
 | :--- | :--- | :--- | :--- |
 | `A6-ARM64-CACHELINE` | I | **measured** | `READY` |
 | `A7-SECDED-HEAL` | I | **measured** | `READY` |
-| `K5-INTERVAL-GEMV` | I | **unconditional** | `BLOCKED_ON_L36` |
+| `K5-INTERVAL-GEMV` | I | **unconditional** | `READY` |
 | `B4-ROPE-SWIGLU` | I | **measured** | `READY_WITH_CUT` |
 
 ---
