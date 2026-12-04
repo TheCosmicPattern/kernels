@@ -34,4 +34,4 @@ examples:
 	done
 
 clean:
-	rm -f bf16wind
+	rm -f bf16wind *_example measure_argmax measure_tier_gemv

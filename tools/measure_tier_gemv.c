@@ -95,6 +95,11 @@ int main(int argc, char **argv) {
     size_t *rcnt = (size_t *)malloc(V * sizeof(size_t));
     uint16_t *rtmax = (uint16_t *)malloc(V * sizeof(uint16_t));
     uint8_t *pruned = (uint8_t *)malloc(V * sizeof(uint8_t));
+    if (!sx || !ex || !acc || !rcnt || !rtmax || !pruned) {
+        fprintf(stderr, "out of memory\n");
+        free(W); free(X); free(sx); free(ex); free(acc); free(rcnt); free(rtmax); free(pruned);
+        return 1;
+    }
 
     unsigned long long tiers_used = 0ULL, tiers_tot = 0ULL, muls = 0ULL, muls_tot = 0ULL;
     size_t early = 0u;

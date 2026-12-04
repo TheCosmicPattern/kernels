@@ -4,15 +4,15 @@
 
 **Every result in this repository carries a word in its own statement line saying what kind of warrant it has.** You should never have to work out whether something is proved here, proved elsewhere and cited, merely measured, or reduced to a question that is still open. This page is the index of those words.
 
-Six small, self-contained C files. Each one does a specific job on the weights of a real machine-learning model, and each ships with a program that checks what its page says, beside the attempts that failed.
+Seven small, self-contained C files. Each one does a specific job on the weights of a real machine-learning model, and each ships with a program that checks what its page says, beside the attempts that failed.
 
 ---
 
 | | |
 | :--- | :--- |
 | **Where you are** | `OPEN_STATEMENTS.md` in the **Kernels** repository |
-| **What this repository claims** | Six single-header C99 kernels, each with a program that checks what its page says, and figures measured on live model checkpoints where the front page says so, with the refutations shipped beside the results. |
-| **Start here instead** | [`README.md`](README.md) — the six kernels and what each one measures |
+| **What this repository claims** | Seven single-header C99 kernels, each with a program that checks what its page says, and figures measured on live model checkpoints where the front page says so, with the refutations shipped beside the results. |
+| **Start here instead** | [`README.md`](README.md) — the seven kernels and what each one measures |
 | **What is known to be wrong** | [`ERRATA.md`](ERRATA.md) |
 | **How to report something** | [`OUTSIDE_REPORTS.md`](OUTSIDE_REPORTS.md) |
 | **How to check any of it yourself** | `README.md`, the **Verify** section |
@@ -32,7 +32,7 @@ A footing is often a phrase built around one of those words rather than the bare
 
 ---
 
-## The pieces in this repository (8)
+## The pieces in this repository (9)
 
 | piece | tier | footing | status | its check, and what it reports |
 | :--- | :--- | :--- | :--- | :--- |
@@ -42,12 +42,13 @@ A footing is often a phrase built around one of those words rather than the bare
 | `A4-SHARDTESS` | I | **measured** | `READY` | `make verify; make examples (mersenne_tess_example)` |
 | `A5-LMHEAD-EXACT` | I | **measured** | `READY` | `make examples (argmax_prescreen_example); tools/measure_argmax.c on a checkpoint` |
 | `C3-EPOCH1X` | I | **measured** | `READY` | `make verify; make examples (epoch_stream_example)` |
+| `K5-INTERVAL-GEMV` | I | **unconditional** | `READY` | `make examples (tier_gemv_example); tools/measure_tier_gemv.c on a checkpoint` |
 | `B2-SAFETENSORS-MLX` | I | **measured** | `READY` | `docs/RFC_ROW_MMAP.md: a proposal; its figures were measured outside this repository` |
 | `F4-HONEST-POSTMORTEM` | I | **measured** | `READY` | `docs/POSTMORTEM.md: section 4 is make examples; the rest was measured outside this repository` |
 
 The names in the first column are the author's filing labels; they carry no meaning beyond letting two documents refer to the same piece. The last column names the check and, where it was recorded, what a passing run prints: a figure such as `12/12` means *run that file and expect it to report that many of that many*, and a check whose run prints more than one such line lists each. `README.md` gives the exact command line, the interpreter it needs, and how long it takes.
 
-### Filed in the same line, and not in this repository (4)
+### Filed in the same line, and not in this repository (3)
 
 These are pieces of the same line of work whose code is not in this repository. Nothing here checks them, and they are listed only so that the record of the line is whole. Their footing and status are the author's filing; their figures are not claimed here.
 
@@ -55,7 +56,6 @@ These are pieces of the same line of work whose code is not in this repository. 
 | :--- | :--- | :--- | :--- |
 | `A6-ARM64-CACHELINE` | I | **measured** | `READY` |
 | `A7-SECDED-HEAL` | I | **measured** | `READY` |
-| `K5-INTERVAL-GEMV` | I | **unconditional** | `READY` |
 | `B4-ROPE-SWIGLU` | I | **measured** | `READY_WITH_CUT` |
 
 ---

@@ -2,6 +2,8 @@
 # checksums, never binaries in the tree.
 bf16wind
 *_example
+measure_argmax
+measure_tier_gemv
 *.o
 *.a
 *.dylib

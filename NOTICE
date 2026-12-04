@@ -23,7 +23,9 @@ or third-party patent monopolization. This covers in particular what is disclose
   - bijective [8,4,4] framing of a byte stream with a two-byte entry state;
   - two-stage mean-centered Cauchy-Schwarz prescreening of the rows that can
     be the argmax of a matrix-vector product, with rigorous rounding bounds and
-    exact settlement of the survivors.
+    exact settlement of the survivors;
+  - multiply-on-demand interval-certified exponent-tier bfloat16 by float32
+    matrix-vector argmax in a zero-float 640-bit signed integer accumulator.
 
 Other methods of the same body of work (gap-space repacking, parity-folded
 rotary position indexing) are not disclosed in this repository and are not

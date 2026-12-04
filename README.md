@@ -84,7 +84,7 @@ keyed MAC. See [`SECURITY.md`](SECURITY.md).
 
 ## What broke on the way here
 
-Four results that did not work are published alongside the six that did, in
+Four results that did not work are published alongside the seven that did, in
 [`docs/POSTMORTEM.md`](docs/POSTMORTEM.md). They are not a disclaimer; they are
 the reason the numbers above are believable.
 

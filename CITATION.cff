@@ -18,7 +18,9 @@ abstract: >-
   bytes, at the cost of those two bits. A mean-centred Cauchy-Schwarz
   prescreen with rigorous bounds finds the exact argmax of the output
   projection of SmolLM2-135M-Instruct while skipping 47 percent of its
-  products. The repository
+  products, and an interval-certified exponent-tier GEMV (tier_gemv.h)
+  certifies top-1 argmax in a zero-float 640-bit integer accumulator.
+  The repository
   also publishes its refutations: snapping bfloat16 mantissas to a [7,4,3]
   Hamming code destroys the model, because an unordered code metric is blind to
   positional bit significance.
