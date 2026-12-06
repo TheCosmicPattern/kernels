@@ -166,3 +166,7 @@ predate the results; [`AI_USE.md`](AI_USE.md) says what they are and where
 they are written.
 Contributing, and what this repository claims so you know what to attack:
 [`CONTRIBUTING.md`](CONTRIBUTING.md).
+
+## Living Open-Source Engineering
+
+*"The universe is open source now."* This is an iterative software and analytical-engineering project, not a frozen academic paper — continuously refined following the minimal packing relations until no findings remain. Anyone is welcome to use, fork, or adapt this work; please **reference back** and **feed findings, counterexamples, or improvements back in** (see [`OUTSIDE_REPORTS.md`](OUTSIDE_REPORTS.md)).
