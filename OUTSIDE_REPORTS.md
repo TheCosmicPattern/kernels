@@ -4,7 +4,7 @@
 
 **This is the channel.** It exists because opening a pull request is a high bar for a mathematical objection, and the objection is worth far more than its formatting.
 
-*"The universe is open source now."* This repository is maintained like living open-source software — iterated continuously in the open as new findings, edge cases, and sharper formulations turn up, rather than waiting for a final static paper. You are welcome to use, fork, or build on anything here; linking back and feeding findings, counterexamples, or improvements back in helps make the shared work better for everyone.
+*"The universe is open source now."* This repository is worked on with an ongoing software-engineering mindset — tested in the open, refined as new edge cases or sharper formulations turn up, and never treated as frozen. If you use or fork it, please link back and feed any counterexamples, benchmarks, or repairs back in.
 
 Seven small, self-contained C files. Each one does a specific job on the weights of a real machine-learning model, and each ships with a program that checks what its page says, beside the attempts that failed.
 

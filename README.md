@@ -167,6 +167,6 @@ they are written.
 Contributing, and what this repository claims so you know what to attack:
 [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
-## Open-Source & Iterative
+## Ongoing & Open
 
-*"The universe is open source now."* This repository is maintained like living open-source software — iterated continuously in the open as new tests, proofs, and refinements turn up, rather than waiting for a final static paper. You are welcome to use, fork, or build on anything here; if you do, linking back and feeding findings, counterexamples, or improvements back in helps make the shared work better for everyone (see [`OUTSIDE_REPORTS.md`](OUTSIDE_REPORTS.md)).
+*"The universe is open source now."* Every C99 header here lives next to its benchmark and its explicit refutation so we can keep what actually holds up on real weights and retire what doesn't. If you benchmark these kernels on different hardware, models, or quantization schemes, please link back and feed your numbers or patches back in (see [`OUTSIDE_REPORTS.md`](OUTSIDE_REPORTS.md)).
