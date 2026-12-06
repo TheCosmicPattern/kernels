@@ -219,6 +219,31 @@ static int verify_exact_dot_suite(const uint16_t *live_row, size_t K) {
         if (d > worst24) worst24 = d;
     }
 
+    /* Environment 2c: every evaluation tree, as a cleave. A sequential order is
+     * one of five shapes four terms can be added in; 24 orders x 5 shapes = 120
+     * ordered evaluation trees. In each, the float32 result is the image (FOR)
+     * and what it dropped is the residual (UN), computed by this header as the
+     * exact dot product of the four terms and minus the float result, so it is
+     * carried exactly. FOR + UN must be the exact 2 in all 120. */
+    size_t trees120 = 0u, cleave120 = 0u, float_at[3] = { 0u, 0u, 0u };
+    for (size_t p = 0u; p < 24u; ++p) {
+        const float a = f24[perms[p][0]], b = f24[perms[p][1]], c = f24[perms[p][2]], d = f24[perms[p][3]];
+        const float shape[5] = {
+            ((a + b) + c) + d, (a + (b + c)) + d, (a + b) + (c + d), a + ((b + c) + d), a + (b + (c + d))
+        };
+        for (size_t s = 0u; s < 5u; ++s) {
+            uint32_t fb; memcpy(&fb, &shape[s], sizeof fb);
+            const uint16_t wr[5] = { w24[0], w24[1], w24[2], w24[3], 0xBF80u };   /* the terms, and -1 */
+            exact_f40_t xr[5] = { one, one, one, one, exact_f40_from_f32_bits(fb) };
+            exact_f40_t un = exact_dot_bf16_f40(wr, xr, 5u, S, NULL);
+            uint64_t ub = exact_f40_to_f64_bits(un);
+            double und; memcpy(&und, &ub, sizeof und);
+            if ((double)shape[s] + und == 2.0) cleave120++;
+            if (shape[s] == 0.0f) float_at[0]++; else if (shape[s] == 1.0f) float_at[1]++; else if (shape[s] == 2.0f) float_at[2]++;
+            trees120++;
+        }
+    }
+
     /* Environment 3: 200-Octave Wide Span + BF16 Subnormal 2^-133 */
     uint16_t w_wide[4] = {
         0x7280u, /* +2^100 (exp = 227) */
@@ -281,6 +306,8 @@ static int verify_exact_dot_suite(const uint16_t *live_row, size_t K) {
     printf("  Env 2 (24/24 Permutations)   : %zu/24 bit-identical (0.0 order drift)\n", perm_matches);
     printf("  Env 2b (+2^24 -2^24 +1 +1)   : exact 2 in %zu/24 orders; float32 gives%s%s%s, off by up to %.1f\n",
            exact24, seen_float[0] ? " 0" : "", seen_float[1] ? " 1" : "", seen_float[2] ? " 2" : "", (double)worst24);
+    printf("  Env 2c (+2^24 -2^24 +1 +1)   : exact 2 = FOR + UN in %zu/%zu evaluation trees; float32 FOR is 2 in %zu, 1 in %zu, 0 in %zu\n",
+           cleave120, trees120, float_at[2], float_at[1], float_at[0]);
     printf("  Env 3 (200-Octave+Subnormal) : +2^100 - 2^100 + 2^-100 + 2^-133 EXACT\n");
     printf("  Env 4 (Live K=%zu Row)       : stages = %zu, reversed and shuffled bit-exact = %s, %s (%.1f us)\n\n",
            k_use, live_stages, rev_exact ? "YES" : "NO", shuf_exact ? "YES" : "NO", us_dot);
@@ -290,7 +317,9 @@ static int verify_exact_dot_suite(const uint16_t *live_row, size_t K) {
     free(x_shuf);
     free(idx);
     free(S);
-    return (rev_exact && shuf_exact && exact24 == 24u && seen_float[0] && worst24 == 2.0f) ? 0 : 1;
+    return (rev_exact && shuf_exact && exact24 == 24u && seen_float[0] && worst24 == 2.0f
+            && trees120 == 120u && cleave120 == 120u
+            && float_at[2] == 72u && float_at[1] == 32u && float_at[0] == 16u) ? 0 : 1;
 }
 
 /* ============================================================================
@@ -595,7 +624,7 @@ int main(int argc, char **argv) {
         free(buf);
         if (rc == 0) {
             printf("========================================================================\n");
-            printf("  [PASS] ALL 5 SINGLE-HEADER C99 KERNELS VERIFIED\n");
+            printf("  [PASS] THE 5 HEADERS THIS SUITE COVERS VERIFIED (argmax_prescreen.h and tier_gemv.h: make examples)\n");
             printf("========================================================================\n");
         }
         return rc;

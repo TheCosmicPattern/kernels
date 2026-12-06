@@ -32,6 +32,8 @@ row_bytes(K) = 1 + ceil(13 * K / 8)
 
 ## 4. Measured Benchmark on Real `SmolLM2-1.7B` (`16,384 × 576 = 18.87 MB` BF16, Apple M3 Single Thread)
 
+*Measured outside this repository, in the research tree this page comes from, on that one block, and not by a program in this repository: the 1.7B checkpoint is not on the measuring machine now, so these figures are not reproduced here. This repository's own figures are the `SmolLM2-135M-Instruct` line below the table and, for speed, `make verify`: `504` to `991 MB/s` pack+unpack over six runs on a loaded machine (2026-12-02).*
+
 | Format | Size (Bytes) | Bits/Weight | Lossless | $O(1)$ Row `mmap` | Throughput (1 Thread) |
 | :--- | ---: | ---: | :---: | :---: | ---: |
 | Raw BF16 (`.safetensors`) | `18,874,368` | `16.0000` | Yes | Yes | `mmap` direct |
