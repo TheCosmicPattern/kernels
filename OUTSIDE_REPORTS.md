@@ -6,15 +6,15 @@
 
 *"The universe is open source now."* This repository is worked on with an ongoing software-engineering mindset — tested in the open, refined as new edge cases or sharper formulations turn up, and never treated as frozen. If you use or fork it, please link back and feed any counterexamples, benchmarks, or repairs back in.
 
-Seven small, self-contained C files. Each one does a specific job on the weights of a real machine-learning model, and each ships with a program that checks what its page says, beside the attempts that failed.
+Eight small, self-contained C files. Each one does a specific job on the weights of a real machine-learning model, and each ships with a program that checks what its page says, beside the attempts that failed.
 
 ---
 
 | | |
 | :--- | :--- |
 | **Where you are** | `OUTSIDE_REPORTS.md` in the **Kernels** repository |
-| **What this repository claims** | Seven single-header C99 kernels, each with a program that checks what its page says, and figures measured on live model checkpoints where the front page says so, with the refutations shipped beside the results. |
-| **Start here instead** | [`README.md`](README.md) — the seven kernels and what each one measures |
+| **What this repository claims** | Eight single-header C99 kernels, each with a program that checks what its page says, and figures measured on live model checkpoints where the front page says so, with the refutations shipped beside the results. |
+| **Start here instead** | [`README.md`](README.md) — the eight kernels and what each one measures |
 | **What is proved and what is open** | [`OPEN_STATEMENTS.md`](OPEN_STATEMENTS.md) |
 | **What is known to be wrong** | [`ERRATA.md`](ERRATA.md) |
 | **How to check any of it yourself** | `README.md`, the **Verify** section |
@@ -46,6 +46,6 @@ Two things will save you time:
 
 ## The limit of the claim
 
-**This, and nothing beyond it:** seven single-header C99 kernels, each with a program that checks what its page says, and figures measured on live model checkpoints where the front page says so, with the refutations shipped beside the results.
+**This, and nothing beyond it:** eight single-header C99 kernels, each with a program that checks what its page says, and figures measured on live model checkpoints where the front page says so, with the refutations shipped beside the results.
 
 If you find a stronger claim asserted anywhere in these files — in a title, an abstract, a commit message, a comment — that is itself a defect, and reporting it is as useful as reporting a broken proof. Entries of exactly that kind are already in [`ERRATA.md`](ERRATA.md), filed by the author. The reverse is also worth reporting: a claim typed **weaker** than its own proof supports wastes a reader's time in the other direction, and `ERRATA.md` carries withdrawn entries that were precisely that.

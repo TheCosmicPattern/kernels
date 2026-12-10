@@ -4,15 +4,15 @@
 
 **This is the author's own list of what is wrong with this repository.** It is here on purpose. A gap you can read is something you can use; a gap you have to discover is something that wasted your time.
 
-Seven small, self-contained C files. Each one does a specific job on the weights of a real machine-learning model, and each ships with a program that checks what its page says, beside the attempts that failed.
+Eight small, self-contained C files. Each one does a specific job on the weights of a real machine-learning model, and each ships with a program that checks what its page says, beside the attempts that failed.
 
 ---
 
 | | |
 | :--- | :--- |
 | **Where you are** | `ERRATA.md` in the **Kernels** repository |
-| **What this repository claims** | Seven single-header C99 kernels, each with a program that checks what its page says, and figures measured on live model checkpoints where the front page says so, with the refutations shipped beside the results. |
-| **Start here instead** | [`README.md`](README.md) — the seven kernels and what each one measures |
+| **What this repository claims** | Eight single-header C99 kernels, each with a program that checks what its page says, and figures measured on live model checkpoints where the front page says so, with the refutations shipped beside the results. |
+| **Start here instead** | [`README.md`](README.md) — the eight kernels and what each one measures |
 | **What is proved and what is open** | [`OPEN_STATEMENTS.md`](OPEN_STATEMENTS.md) |
 | **How to report something** | [`OUTSIDE_REPORTS.md`](OUTSIDE_REPORTS.md) |
 | **How to check any of it yourself** | `README.md`, the **Verify** section |
@@ -28,7 +28,7 @@ Seven small, self-contained C files. Each one does a specific job on the weights
 
 Some entries name the author's own working records — a liability ledger, a footing ledger, and the small programs that generate these pages from them. **Those are not published.** They are named so that each entry stays traceable on the author's side, and nothing here depends on your being able to open them: every claim made about *this* repository can be checked against *this* repository, with the commands in its `README.md`.
 
-On 2026-12-06 this repository has **6 open**, **31 fixed** and **1 withdrawn** entries.
+On 2026-12-09 this repository has **6 open**, **31 fixed** and **1 withdrawn** entries.
 
 A **withdrawn** entry is one the author filed and then took back, because the defect it alleged was not a defect. They are kept, with their grounds, for the same reason the fixed ones are: a reader deciding whether to trust this record is owed the times it was wrong *about itself*, not only the times the mathematics was wrong.
 

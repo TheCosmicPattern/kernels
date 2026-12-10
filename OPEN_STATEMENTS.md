@@ -4,15 +4,15 @@
 
 **Every result in this repository carries a word in its own statement line saying what kind of warrant it has.** You should never have to work out whether something is proved here, proved elsewhere and cited, merely measured, or reduced to a question that is still open. This page is the index of those words.
 
-Seven small, self-contained C files. Each one does a specific job on the weights of a real machine-learning model, and each ships with a program that checks what its page says, beside the attempts that failed.
+Eight small, self-contained C files. Each one does a specific job on the weights of a real machine-learning model, and each ships with a program that checks what its page says, beside the attempts that failed.
 
 ---
 
 | | |
 | :--- | :--- |
 | **Where you are** | `OPEN_STATEMENTS.md` in the **Kernels** repository |
-| **What this repository claims** | Seven single-header C99 kernels, each with a program that checks what its page says, and figures measured on live model checkpoints where the front page says so, with the refutations shipped beside the results. |
-| **Start here instead** | [`README.md`](README.md) — the seven kernels and what each one measures |
+| **What this repository claims** | Eight single-header C99 kernels, each with a program that checks what its page says, and figures measured on live model checkpoints where the front page says so, with the refutations shipped beside the results. |
+| **Start here instead** | [`README.md`](README.md) — the eight kernels and what each one measures |
 | **What is known to be wrong** | [`ERRATA.md`](ERRATA.md) |
 | **How to report something** | [`OUTSIDE_REPORTS.md`](OUTSIDE_REPORTS.md) |
 | **How to check any of it yourself** | `README.md`, the **Verify** section |
