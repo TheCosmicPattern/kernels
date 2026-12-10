@@ -10,7 +10,7 @@
 > [`OUTSIDE_REPORTS.md`](OUTSIDE_REPORTS.md) — an objection does not have to
 > arrive as a pull request. Nothing here claims to be finished publication.
 
-Seven single-header C99 files. Each one compiles **alone**, in an empty directory,
+Eight single-header C99 files. Each one compiles **alone**, in an empty directory,
 under `-std=c99 -O3 -Wall -Wextra -Werror`, with nothing else present. Drop one
 into your project and it works.
 
@@ -46,6 +46,7 @@ python3 tools/compare_compressors.py model.safetensors   # the same tensors unde
 | [`bf16_secded_inplace.h`](include/bf16_secded_inplace.h) | single-error-correcting, double-error-detecting code carried **in the two lowest mantissa bits of every weight**: no bytes are added, and the weights change | **`0` extra storage bytes**, at the cost of two mantissa bits per weight (mean change `0.70%`, largest `2.34%`, in the run of `make examples`); all `224` 1-bit faults of a block repaired and all `24,976` 2-bit faults flagged, exhaustively; beyond two bits it is not a guarantee, as for any code of distance 4: of all `1,848,224` three-bit faults in a block, `31,136` are "repaired" wrongly — `12,544` fewer than before its spare bit became a rectangle check on `2026-12-02`; with the weights' exponent range known, a NaN, infinity or huge value written over one weight is repaired exactly (`96` of `96`) (all in `make examples`) |
 | [`mersenne_tess.h`](include/mersenne_tess.h) | locate which bytes of a large shard changed, divide-free and multiply-free | exact `F(a‖b) = rotl(F(a), \|b\|) ⊕ F(b)` across a `294,912`-byte split. In `make examples`, on a 256 KiB shard and 100 single flipped bits: the flat scan of one level of spans brackets the flip every time; stacked levels at width 7 throughout **miss the flip in 14 of 100 trials**; **width 7 at the bottom and 31 above hold it in 100 of 100, in `2,267` comparisons on average against `66,380`** (and `2,000` of `2,000` in a 2 MiB shard, `2,521` against `527,223`). An earlier figure here (`103` comparisons against `15,547` on a 10 MB model file) came from a harness that is not in this repository and is withdrawn until a command reproduces it |
 | [`epoch_stream.h`](include/epoch_stream.h) | framing for a byte stream that can be entered anywhere from a saved 2-byte state | **`1.000×`** — bijective, so framing costs nothing; damage stays local (a changed byte spoils one or two decoded bytes, a lost one at most one) but is **not detected**; `15/15` non-zero section shifts reported by its three-way split |
+| [`safetensors_locate.h`](include/safetensors_locate.h) | find a tensor's exact byte range, dtype and shape in a `.safetensors` buffer, with no JSON parser, no allocation, no mutation and no out-of-bounds read on any input | on `SmolLM2-135M-Instruct` (`tools/measure_safetensors_locate.c`): all **`272`** tensors located, their byte ranges **tile the `269,030,016`-byte data region with no gap and no overlap** and agree tensor-for-tensor with an independent `json` parse; in `make examples`, a `"__metadata__"` value equal to a tensor's name is not mistaken for it (a naive substring scan is), and truncated or malformed input returns a status with no read past the buffer (AddressSanitizer- and UBSan-clean) |
 
 `make verify` prints, on your machine: the bits per weight, the widest row
 span (a row that does not fit stops it with an error), the row stride and the
@@ -66,13 +67,14 @@ figure came from runs outside this repository.
 **Deciding whether to drop one file into your own project?** Each header gets a
 page of its own: what it computes, the smallest program that uses it
 (`make examples` builds and runs them), and what its code does at the edges.
-All seven are written: [`docs/exact_dot_f40.md`](docs/exact_dot_f40.md),
+All eight are written: [`docs/exact_dot_f40.md`](docs/exact_dot_f40.md),
 [`docs/argmax_prescreen.md`](docs/argmax_prescreen.md),
 [`docs/tier_gemv.md`](docs/tier_gemv.md),
 [`docs/bf16_wind13.md`](docs/bf16_wind13.md),
 [`docs/mersenne_tess.md`](docs/mersenne_tess.md),
-[`docs/bf16_secded_inplace.md`](docs/bf16_secded_inplace.md) and
-[`docs/epoch_stream.md`](docs/epoch_stream.md).
+[`docs/bf16_secded_inplace.md`](docs/bf16_secded_inplace.md),
+[`docs/epoch_stream.md`](docs/epoch_stream.md) and
+[`docs/safetensors_locate.md`](docs/safetensors_locate.md).
 
 **Nothing here is cryptographic.** The error-correcting code and the shard
 localizer detect *random* corruption — bit rot, a bad DMA, a truncated
@@ -84,7 +86,7 @@ keyed MAC. See [`SECURITY.md`](SECURITY.md).
 
 ## What broke on the way here
 
-Four results that did not work are published alongside the seven that did, in
+Four results that did not work are published alongside the eight that did, in
 [`docs/POSTMORTEM.md`](docs/POSTMORTEM.md). They are not a disclaimer; they are
 the reason the numbers above are believable.
 
@@ -152,6 +154,11 @@ exponent-tier GEMV (`L36`) was rebuilt cleanly on `2026-12-04` as `tier_gemv.h`.
 [`docs/RFC_ROW_MMAP.md`](docs/RFC_ROW_MMAP.md) proposes the row-mmap format as a
 **companion** to `safetensors` — no change to the core specification. A
 spec-change request gets refused on sight; a companion format gets read.
+
+[`safetensors_locate.h`](include/safetensors_locate.h) goes the other way: it
+reads an unmodified `.safetensors` file as it lies, finding any tensor's exact
+byte range without a JSON parser and without a byte read past the buffer — the
+precursor an exact-arithmetic kernel needs before it can touch a weight.
 
 ---
 
