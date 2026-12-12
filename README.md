@@ -173,7 +173,3 @@ predate the results; [`AI_USE.md`](AI_USE.md) says what they are and where
 they are written.
 Contributing, and what this repository claims so you know what to attack:
 [`CONTRIBUTING.md`](CONTRIBUTING.md).
-
-## Ongoing & Open
-
-*"The universe is open source now."* Every C99 header here lives next to its benchmark and its explicit refutation so we can keep what actually holds up on real weights and retire what doesn't. If you benchmark these kernels on different hardware, models, or quantization schemes, please link back and feed your numbers or patches back in (see [`OUTSIDE_REPORTS.md`](OUTSIDE_REPORTS.md)).
