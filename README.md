@@ -1,20 +1,14 @@
 # kernels — exact arithmetic for neural network weights
 
-> **Status: draft working form.** Published while the work is in progress, in
-> the register of a live research repository rather than a finished paper.
-> What is claimed and what is open is in
-> [`OPEN_STATEMENTS.md`](OPEN_STATEMENTS.md), with the footing word in every
-> statement line. The known defects are recorded by the author in
-> [`ERRATA.md`](ERRATA.md), kept there after they are fixed rather than
-> deleted. To report one that is not there, see
-> [`OUTSIDE_REPORTS.md`](OUTSIDE_REPORTS.md) — an objection does not have to
-> arrive as a pull request. Nothing here claims to be finished publication.
+**What this repository brings, checkable in seconds:** neural weight computation breaks when unordered finite-field parity and ordered positional magnitude share a metric — snapping `bfloat16` mantissas to `[7,4,3]` Hamming codewords explodes `SmolLM2-135M` perplexity from `188.54` to `2,254.94` (`16,051.88` on RMSNorm, where `575/576` weights straddle `2.0` across `0x3FFF`/`0x4000`). These eight standalone C99 headers enforce that separation natively under `-std=c99 -O3 -Wall -Wextra -Werror` with zero dependencies:
 
-Eight single-header C99 files. Each one compiles **alone**, in an empty directory,
-under `-std=c99 -O3 -Wall -Wextra -Werror`, with nothing else present. Drop one
-into your project and it works.
+- **Ordered magnitude & carry-calibrated arithmetic:** lossless `O(1)` row storage at `13.0122` bits/weight (`0` bit errors across `204,672` rows), `0.0` dot-product drift across all `24` column permutations and `200` octaves (down to subnormal `2^-133`), `47.29%` output-vocabulary products skipped with `0` dropped argmax winners, and zero-float 640-bit interval-certified exponent-tier GEMV.
+- **Unordered finite-field parity & framing (never crossing into magnitude order):** `0`-extra-byte in-place SECDED repairing all `224` 1-bit faults and flagging all `24,976` 2-bit faults, `1.000×` bijective stream framing, divide-free shard fault localization (`2,267` vs. `66,380` comparisons), and zero-JSON ASan/UBSan-clean `.safetensors` byte-range locating (`272/272` tensors tiling `269,030,016` bytes with zero gaps).
+- **Published discrepancies & boundaries:** four failed analogies and every edge where guarantees stop (3-bit faults beyond distance 4, width-7 stacked localizer misses, non-cryptographic threat model) are tested alongside the wins in [`docs/POSTMORTEM.md`](docs/POSTMORTEM.md).
 
-No dependencies. No build system required. No model weights distributed.
+Each header compiles **alone** in an empty directory; no build system and no model weights are distributed.
+
+> **Status: draft working form.** Scope and footing per statement: [`OPEN_STATEMENTS.md`](OPEN_STATEMENTS.md). Author-maintained errata (kept after fixing): [`ERRATA.md`](ERRATA.md). Independent objections: [`OUTSIDE_REPORTS.md`](OUTSIDE_REPORTS.md).
 
 ## Verify
 
