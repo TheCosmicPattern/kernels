@@ -60,17 +60,19 @@ localizer's comparison counts and the error-correction counts by
 `11.98` bits per weight, on a block of `SmolLM2-1.7B-Instruct`) and the float32
 figure came from runs outside this repository.
 
-**Deciding whether to drop one file into your own project?** Each header gets a
-page of its own: what it computes, the smallest program that uses it
-(`make examples` builds and runs them), and what its code does at the edges.
-All eight are written: [`docs/exact_dot_f40.md`](docs/exact_dot_f40.md),
+**Deciding whether to drop one file into your own project?** Start with the
+grouped documentation map in [`docs/README.md`](docs/README.md) (ordered
+magnitude vs. finite-field parity vs. refutations and RFC), or jump straight to
+any header's page: [`docs/exact_dot_f40.md`](docs/exact_dot_f40.md),
 [`docs/argmax_prescreen.md`](docs/argmax_prescreen.md),
 [`docs/tier_gemv.md`](docs/tier_gemv.md),
 [`docs/bf16_wind13.md`](docs/bf16_wind13.md),
 [`docs/mersenne_tess.md`](docs/mersenne_tess.md),
 [`docs/bf16_secded_inplace.md`](docs/bf16_secded_inplace.md),
 [`docs/epoch_stream.md`](docs/epoch_stream.md) and
-[`docs/safetensors_locate.md`](docs/safetensors_locate.md).
+[`docs/safetensors_locate.md`](docs/safetensors_locate.md). Each page explains
+what the header computes, the smallest program that uses it (`make examples`
+builds and runs all eight), and what its code does at the edges.
 
 **Nothing here is cryptographic.** The error-correcting code and the shard
 localizer detect *random* corruption — bit rot, a bad DMA, a truncated
