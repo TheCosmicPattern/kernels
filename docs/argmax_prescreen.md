@@ -13,7 +13,9 @@ W_v · x  =  W_v,S · x_S  +  m_R · x_R  +  (W_v,R − m_R) · x_R
          ≤  p_v  +  c  +  ‖W_v,R − m_R‖ ‖x_R‖           (Cauchy–Schwarz, for any vector m)
 ```
 
-With `m` the column mean of `W` the last norm is small, because the rows of an embedding share a large common part; reading the columns where `|x|` is largest first makes `‖x_R‖` small. A row whose bound falls below a lower bound of some row's full score cannot be the largest, and is dropped. The header does this in three stages: 44% of the columns for every row, 67% for the rows left, then the rest of each remaining row as an interval. The rows that survive are settled exactly by the caller with [`exact_dot_f40.h`](exact_dot_f40.md).
+With `m` the column mean of `W`, shared structure can make the final norm small. Reading the largest `|x|` first reduces `‖x_R‖`. A row is excluded only when its upper bound falls strictly below a lower bound for a full score. The example reads 44% of the columns, extends survivors to 67%, then bounds the rest of each remaining row.
+
+**When is the winner known?** With one survivor, every other row has already been excluded. With several, compare the unrounded sums in [`tier_gemv.h`](tier_gemv.md). Consider rows (1,0,0) and (1,1,0) against (1,2⁻⁸⁰,0). Row 1 wins. Returning a 40-bit significand for each dot turns both scores into 1. Widening those rounded values to double still selects row 0 under a lowest-index tie rule. Even a comparison against every row missed this error because both scans rounded. The example checks the known winner directly, reverses the order, changes the sign and includes a genuine tie.
 
 **Why the bounds are rigorous.** A product of a bfloat16 weight (8 significant bits) and a float32 input (24) is exact in a double. Each sum of `n` terms is within `(n + 8)·2⁻⁵³` of its exact value times the sum of the terms' sizes, and those sizes are bounded by the row and input norms, which are computed and rounded up. The square root is Newton's method, whose every step after the first is at or above the true root, rounded up once more. Every bound carries these terms, so the true argmax is never dropped.
 
@@ -31,12 +33,13 @@ or, by hand,
 cc -std=c99 -O2 -Wall -Wextra -Werror -Iinclude -o argmax_prescreen_example examples/argmax_prescreen_example.c && ./argmax_prescreen_example
 ```
 
-It needs no model file, and takes about half a minute, most of it settling all 4,096 rows exactly to check every answer. It prints:
+The example needs no model file. Its output includes
 
 ```text
+  ok      signed gaps of 2^-80, exact ties and the deciding column 1537
   ok      a 4096 x 256 matrix prepared
 300 inputs: the rows kept and settled exactly give the exact argmax over all 4096 rows 300 times
-  rows kept on average: 140 after stage 1, 2 after stage 2, 1 after stage 3 (at most 1), each then settled exactly; products of a weight and an input: 45.02% of the full product
+  rows kept on average: 140 after stage 1, 2 after stage 2, 1 after stage 3 (at most 1), sole survivors need no extra dot; products of a weight and an input: 45.00% of the full product
   ok      the exact argmax is among the rows kept, every time, and settling them finds it
   ok      and finding it took under half the products of the full matrix-vector product
   ok      three rows with exactly the same score are all kept; the caller chooses among equals
@@ -50,17 +53,18 @@ PASS  every line above holds.
 
 ## On a real model
 
-`SmolLM2-135M-Instruct` ties its output matrix to its token embedding: `49,152 × 576` bfloat16. [`tools/hidden_states.py`](../tools/hidden_states.py) (the one file here that needs numpy) runs the model on the token ids 1000 to 1255 and writes the 256 final hidden states; `tools/measure_argmax.c` screens each, settles what survives exactly, and settles all 49,152 rows exactly to check the answer. On 2026-12-02:
+`SmolLM2-135M-Instruct` shares its output matrix with its token embedding. [hidden_states.py](../tools/hidden_states.py) uses NumPy to produce the final hidden states for token IDs 1000 through 1255. The original December 2 check compared rounded scores. In the December 17 replay, every input had one survivor. An exhaustive scan of the unrounded scores checked all 256 answers. The product counts exclude that verification scan.
+
+```sh
+python3 tools/hidden_states.py "$MODEL_DIR" hidden.f32
+cc -std=c99 -O2 -Wall -Wextra -Werror -Iinclude -o measure_argmax tools/measure_argmax.c
+./measure_argmax "$MODEL_DIR/model.safetensors" hidden.f32
+```
 
 ```text
 matrix 49152 x 576, 256 inputs, k1 = 253, k2 = 386
-rows kept: 18298.5 after stage 1, 281.14 after stage 2, 1.000 after stage 3 on average (at most 1), each settled exactly
+rows kept: 18298.5 after stage 1, 281.14 after stage 2, 1.000 after stage 3 on average (at most 1), sole survivors need no extra dot
 products of a weight and an input, screen and exact settlement together: 52.71% of the full product (47.29% skipped)
-```
-
-The same run with the check against every row (about fifteen minutes, almost all of it settling 49,152 rows exactly 256 times) ends:
-
-```text
 answers equal to the exact argmax over all 49152 rows: 256 of 256
 ```
 
@@ -70,14 +74,20 @@ Other stage widths were tried on the same inputs (`k1, k2` = 120/300, 160/330, 2
 
 ```c
 #include "argmax_prescreen.h"
-#include "exact_dot_f40.h"
+#include "tier_gemv.h"
+#include <string.h>
 
 apre_table_t T;
-apre_prepare(&T, W, V, d, mean, cnorm2, wnorm);     /* once per matrix; arrays are yours */
+if (apre_prepare(&T, W, V, d, mean, cnorm2, wnorm) != APRE_OK) return 1;
 
-size_t n;
-apre_screen(&T, x, k1, k2, xd, ord, p, rem, cand, &n, &stats);
-/* cand[0..n) can still be the argmax; settle each with exact_dot_bf16_f40() and take the largest */
+size_t n, winner;
+if (apre_screen(&T, x, k1, k2, xd, ord, p, rem, cand, &n, &stats) != APRE_OK) return 1;
+if (n == 1) winner = cand[0];
+else {
+    /* bits is caller-provided scratch for d uint32_t values. */
+    memcpy(bits, x, d * sizeof(*bits));
+    if (tier_gemv_best_row_bits(W, V, d, bits, cand, n, &winner) != TG_OK) return 1;
+}
 ```
 
 ## The edges

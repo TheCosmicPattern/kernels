@@ -19,7 +19,7 @@ in `src/bf16wind.c`. Those are the claims a run on your machine can break:
 | the winding's size beside `zlib -9` and `lzma` on the same tensors | `tools/compare_compressors.py` | `python3 tools/compare_compressors.py model.safetensors` |
 | the same exact dot product in every column order where float32 gives 0, 1 or 2 for an exact 2, `2^-41` recovered under cancellation, a long or non-finite row refused | `examples/exact_dot_example.c`, `src/bf16wind.c` | both |
 | the exact argmax among the rows the prescreen keeps, in 300 of 300 inputs; the research version's float rule dropping the winner where this one does not | `examples/argmax_prescreen_example.c` | `make examples` |
-| 47.29% of the output projection's products skipped on a real model, one row settled exactly, checked against all rows | `tools/measure_argmax.c` | `./measure_argmax model.safetensors hidden.f32` |
+| 47.29% of output products skipped on the model, one survivor per input checked against unrounded scores on every row | `tools/measure_argmax.c` | `./measure_argmax model.safetensors hidden.f32` |
 | near-tie failing twin resolved after descending ambiguous interval, 100/100 random `256 × 256` queries matching exhaustive 640-bit dots while skipping >50% of multiplies | `examples/tier_gemv_example.c` | `make examples` |
 | checkpoint output-projection tier and multiplication skip counts under exact integer interval pruning | `tools/measure_tier_gemv.c` | `./measure_tier_gemv model.safetensors hidden.f32` |
 | all `224` single-bit faults in a block repaired, all `24,976` two-bit faults flagged, and `31,136` of the `1,848,224` three-bit faults "repaired" wrongly (`12,544` more refused by the rectangle bit) | `examples/bf16_secded_inplace_example.c` | `make examples` |

@@ -8,7 +8,7 @@ Every header in [`../include/`](../include) compiles alone in an empty directory
 | :--- | :--- | :--- |
 | [`bf16_wind13.md`](bf16_wind13.md) | Lossless `bfloat16` row storage (`13.0122` bpw on `SmolLM2-135M`) with `O(1)` random-row access | Exact for exponent span `<= 31`; refuses wider rows with `BF16_WIND13_ERR_SPAN_OVERFLOW` |
 | [`exact_dot_f40.md`](exact_dot_f40.md) | Carry-save integer dot product with sticky tail and certified-rounding early exit | `0.0` drift across all `24` column permutations and `200` octaves down to `2^-133` |
-| [`argmax_prescreen.md`](argmax_prescreen.md) | Mean-centered Cauchy–Schwarz cascade skipping `47.29%` of vocab products with rigorous bounds | Keeps all exact ties; refuses Inf/NaN; survivors settled by `exact_dot_f40.h` |
+| [`argmax_prescreen.md`](argmax_prescreen.md) | Cauchy–Schwarz bounds skip `47.29%` of vocabulary products in the model run | Keeps all exact ties, refuses Inf/NaN and leaves multiple survivors for unrounded comparison with `tier_gemv.h` |
 | [`tier_gemv.md`](tier_gemv.md) | Multiply-on-demand, zero-float 640-bit interval-certified exponent-tier argmax | Resolves near-ties without premature early exit; bit-exact with `exact_dot_f40.h` |
 
 ## 2. Unordered Finite-Field Parity, Framing & Locating

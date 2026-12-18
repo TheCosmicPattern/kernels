@@ -459,6 +459,35 @@ static inline tg_status_t tier_gemv_argmax_bits(
     return TG_OK;
 }
 
+/* Compare the unrounded scores on a supplied subset, or every row when
+ * rows == NULL and count == height. Lowest index wins a genuine tie.
+ * This function measures scores even for a singleton. A caller with a
+ * certified unique survivor already knows its index and can skip the call. */
+static inline tg_status_t tier_gemv_best_row_bits(
+    const uint16_t *w, size_t height, size_t width, const uint32_t *x,
+    const uint32_t *rows, size_t count, size_t *winner
+) {
+    if (!w || !x || !winner || !width || !count || count > height ||
+        (!rows && count != height) || height > SIZE_MAX / width / sizeof(*w))
+        return TG_ERR_ARG;
+    tg_i640_t best;
+    size_t index = 0;
+    for (size_t i = 0; i < count; ++i) {
+        size_t row = rows ? rows[i] : i;
+        if (row >= height) return TG_ERR_ARG;
+        tg_i640_t score;
+        tg_status_t rc = tier_gemv_exact_row_bits(w + row * width, x, width, &score);
+        if (rc != TG_OK) return rc;
+        int order = i ? tg_i640_cmp(&score, &best) : 1;
+        if (order > 0 || (order == 0 && row < index)) {
+            best = score;
+            index = row;
+        }
+    }
+    *winner = index;
+    return TG_OK;
+}
+
 #ifdef __cplusplus
 }
 #endif

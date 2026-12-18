@@ -26,8 +26,8 @@
  * bounded by norms; the square root is computed by Newton's method and rounded
  * up. So the true argmax is never dropped: its true score is at least the lower
  * bound used to prune, and its computed upper bound is at least its true score.
- * The rows that survive are settled exactly by the caller, with
- * exact_dot_f40.h (examples/argmax_prescreen_example.c does this).
+ * A sole survivor wins. Compare multiple survivors before rounding,
+ * as in tier_gemv_best_row_bits in tier_gemv.h.
  *
  * The research version this comes from compared floating-point bounds with a
  * fixed slack of 1e-5. That is not a certificate; this is.
@@ -171,8 +171,8 @@ static inline double apre_row_lower(const apre_table_t *T, size_t v, const doubl
  * columns read in stages 1 and 2 (by |x|, largest first). Scratch, all the
  * caller's: xd and ord (d each), p and rem (V each). The rows that can still
  * be the argmax are written to cand, *n_cand of them; the true argmax is
- * always among them. Settle them exactly (exact_dot_f40.h) and take the
- * largest.
+ * always among them. Distinct scores can round to the same value.
+ * Settle ties by index only after comparing the full sums.
  */
 static inline apre_status_t apre_screen(const apre_table_t *T, const float *x, size_t k1, size_t k2,
                                         double *xd, size_t *ord, double *p, double *rem,

@@ -1,6 +1,6 @@
 /*
  * argmax_prescreen_example.c -- the smallest program that uses
- * argmax_prescreen.h, with exact_dot_f40.h to settle what it keeps, and the
+ * argmax_prescreen.h, with tier_gemv.h to compare unrounded scores, and the
  * run behind every line of docs/argmax_prescreen.md.
  *
  *   cc -std=c99 -O2 -Wall -Wextra -Werror -Iinclude -o argmax_prescreen_example \
@@ -15,10 +15,11 @@
  * exits 0 only if every line holds.
  */
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "argmax_prescreen.h"
-#include "exact_dot_f40.h"
+#include "tier_gemv.h"
 
 enum { V = 4096, D = 256, QUERIES = 300, K1 = 113, K2 = 172 };   /* 44% and 67% of D, as in the research version */
 
@@ -37,27 +38,44 @@ static uint16_t W[V * D];
 static double mean[D], cn2[V], wn[V], xd[D], p[V], rem[V];
 static size_t ord[D];
 static uint32_t cand[V];
-static exact_dot_scratch_t S;
-static exact_f40_t X[D];
+static uint32_t X[D];
 
 static int line(int ok, const char *what) { printf("  %s  %s\n", ok ? "ok    " : "BROKEN", what); return ok; }
 
-/* -1 if a < b, 0 if equal, 1 if greater, for two exact results. */
-static int cmp_f40(exact_f40_t a, exact_f40_t b) {
-    double da, db; uint64_t ba = exact_f40_to_f64_bits(a), bb = exact_f40_to_f64_bits(b);
-    memcpy(&da, &ba, 8); memcpy(&db, &bb, 8);
-    return (da > db) - (da < db);                 /* 40-bit significands are exact in a double */
-}
-
 /* The exact argmax over the given rows (all rows if rows == NULL); ties go to the lowest index. */
 static size_t exact_argmax(const uint32_t *rows, size_t n) {
-    size_t best = 0; exact_f40_t bv = { 0, 0 };
-    for (size_t t = 0; t < n; ++t) {
-        size_t v = rows ? rows[t] : t;
-        exact_f40_t r = exact_dot_bf16_f40(W + v * D, X, D, &S, NULL);
-        if (t == 0 || cmp_f40(r, bv) > 0 || (cmp_f40(r, bv) == 0 && v < best)) { bv = r; best = v; }
-    }
+    if (rows && n == 1) return rows[0];
+    size_t best;
+    if (tier_gemv_best_row_bits(W, V, D, X, rows, n, &best) != TG_OK) exit(1);
     return best;
+}
+
+/* Use exact, known winners. Agreement between two scans can hide a shared
+ * rounding error. Both rows have score 1 apart from a single signed term. */
+static int check_close_scores(void) {
+    uint16_t w[] = {0x3f80, 0, 0, 0x3f80, 0x3f80, 0};
+    uint32_t bits[3], kept[2], rev[] = {1, 0};
+    double mu[3], norm[2], rownorm[2], work[3], partial[2], left[2];
+    size_t order[3], n, pick;
+    apre_table_t table;
+    if (apre_prepare(&table, w, 2, 3, mu, norm, rownorm) != APRE_OK) return 0;
+    for (int sign = -1; sign <= 1; ++sign) {
+        float x[] = {1, sign * 0x1p-80f, 0};
+        memcpy(bits, x, sizeof bits);
+        size_t expected = sign > 0 ? 1 : 0;
+        if (apre_screen(&table, x, 1, 2, work, order, partial, left, kept, &n, NULL) != APRE_OK ||
+            n != 2 || kept[0] == kept[1]) return 0;
+        const uint32_t *sets[] = {kept, rev, NULL};
+        for (size_t k = 0; k < 3; ++k)
+            if (tier_gemv_best_row_bits(w, 2, 3, bits, sets[k], 2, &pick) != TG_OK ||
+                pick != expected) return 0;
+    }
+    enum { WIDTH = 1537 };
+    static uint16_t wide[2 * WIDTH];
+    static uint32_t input[WIDTH];
+    wide[2 * WIDTH - 1] = 0x3f80;
+    input[WIDTH - 1] = 0x3f800000u;
+    return tier_gemv_best_row_bits(wide, 2, WIDTH, input, rev, 2, &pick) == TG_OK && pick == 1;
 }
 
 static void make_matrix(double common_scale, double own_scale) {
@@ -71,28 +89,29 @@ int main(void) {
     int all = 1;
     apre_table_t T;
     float x[D];
+    all &= line(check_close_scores(), "signed gaps of 2^-80, exact ties and the deciding column 1537");
 
     /* ---- the prescreen against the exact argmax over every row --------------- */
     make_matrix(0.05, 0.02);
     all &= line(apre_prepare(&T, W, V, D, mean, cn2, wn) == APRE_OK, "a 4096 x 256 matrix prepared");
     int agree = 0; size_t s1_sum = 0, s2_sum = 0, s3_sum = 0, s3_max = 0; uint64_t macs = 0, full = 0;
     for (int q = 0; q < QUERIES; ++q) {
-        for (int j = 0; j < D; ++j) { double g = unit(); x[j] = (float)(g * g * g * 4.0); X[j] = exact_f40_from_f32_bits(f32_bits(x[j])); }
+        for (int j = 0; j < D; ++j) { double g = unit(); x[j] = (float)(g * g * g * 4.0); X[j] = f32_bits(x[j]); }
         size_t n = 0; apre_stats_t st;
         if (apre_screen(&T, x, K1, K2, xd, ord, p, rem, cand, &n, &st) != APRE_OK) { all = 0; break; }
         size_t pick = exact_argmax(cand, n), truth = exact_argmax(NULL, V);
         agree += (pick == truth);
         s1_sum += st.stage1_survivors; s2_sum += st.stage2_survivors; s3_sum += n; if (n > s3_max) s3_max = n;
-        macs += st.macs_screen + (uint64_t)n * D; full += st.macs_full;
+        macs += st.macs_screen + (n == 1 ? 0 : (uint64_t)n * D); full += st.macs_full;
     }
     printf("%d inputs: the rows kept and settled exactly give the exact argmax over all %d rows %d times\n", QUERIES, V, agree);
-    printf("  rows kept on average: %zu after stage 1, %zu after stage 2, %zu after stage 3 (at most %zu), each then settled exactly; products of a weight and an input: %.2f%% of the full product\n",
+    printf("  rows kept on average: %zu after stage 1, %zu after stage 2, %zu after stage 3 (at most %zu), sole survivors need no extra dot; products of a weight and an input: %.2f%% of the full product\n",
            s1_sum / QUERIES, s2_sum / QUERIES, s3_sum / QUERIES, s3_max, 100.0 * (double)macs / (double)full);
     all &= line(agree == QUERIES, "the exact argmax is among the rows kept, every time, and settling them finds it");
     all &= line(macs * 2 < full, "and finding it took under half the products of the full matrix-vector product");
 
     /* ---- exact ties ---------------------------------------------------------- */
-    for (int j = 0; j < D; ++j) { double g = unit(); x[j] = (float)(g * g * g * 4.0); X[j] = exact_f40_from_f32_bits(f32_bits(x[j])); }
+    for (int j = 0; j < D; ++j) { double g = unit(); x[j] = (float)(g * g * g * 4.0); X[j] = f32_bits(x[j]); }
     size_t truth = exact_argmax(NULL, V);
     memcpy(W + 17 * D, W + truth * D, D * sizeof W[0]);              /* a second copy of the winning row */
     memcpy(W + (V - 1) * D, W + truth * D, D * sizeof W[0]);         /* and a third */
@@ -103,7 +122,7 @@ int main(void) {
     all &= line(has[0] && has[1] && has[2], "three rows with exactly the same score are all kept; the caller chooses among equals");
 
     /* ---- zeros in the input, and a refusal ------------------------------------ */
-    for (int j = 0; j < D; ++j) { x[j] = (j % 3 == 0) ? 0.0f : (float)unit(); X[j] = exact_f40_from_f32_bits(f32_bits(x[j])); }
+    for (int j = 0; j < D; ++j) { x[j] = (j % 3 == 0) ? 0.0f : (float)unit(); X[j] = f32_bits(x[j]); }
     apre_screen(&T, x, K1, K2, xd, ord, p, rem, cand, &n, NULL);
     all &= line(exact_argmax(cand, n) == exact_argmax(NULL, V), "an input that is zero in a third of its places: still the exact argmax");
     uint32_t inf = 0x7F800000u; memcpy(&x[5], &inf, 4);
@@ -125,7 +144,7 @@ int main(void) {
     apre_prepare(&T, W, V, D, mean, cn2, wn);
     int float_dropped = 0, ours_kept = 0;
     for (int q = 0; q < 40; ++q) {
-        for (int j = 0; j < D; ++j) { x[j] = (float)((j < K1 ? 2.0 : 1.0) + 0.001 * unit()); X[j] = exact_f40_from_f32_bits(f32_bits(x[j])); }
+        for (int j = 0; j < D; ++j) { x[j] = (float)((j < K1 ? 2.0 : 1.0) + 0.001 * unit()); X[j] = f32_bits(x[j]); }
         truth = exact_argmax(NULL, V);
         apre_screen(&T, x, K1, K2, xd, ord, p, rem, cand, &n, NULL);
         for (size_t t = 0; t < n; ++t) if (cand[t] == truth) { ours_kept++; break; }
