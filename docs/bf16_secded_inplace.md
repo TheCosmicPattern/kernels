@@ -10,7 +10,7 @@ Everything this page says about the header's behaviour is a line printed by [`ex
 
 Weights are taken sixteen at a time, in pairs of blocks. For each block a 32-bit code is computed over the upper 14 bits of its sixteen weights — the sign, the whole exponent, and the top five mantissa bits — and written into the two lowest mantissa bits of the **other** block of the pair. Each block's code lives in its partner.
 
-Checking a block against the code its partner holds gives one of four answers: clean; one flipped bit, located and repaired; a fault it cannot repair, flagged and left alone; or the stored code itself is damaged, in which case the block is left alone. Every two-bit fault is flagged. Some three-bit faults read as one flipped bit and are "repaired" wrongly, as in any code of distance 4; a rectangle check in the code's last bit refuses more than a quarter of them, and the run below counts both.
+Checking a block against the code its partner holds gives one of four answers: clean; one flipped bit, located and repaired; a fault it cannot repair, flagged and left alone; or the stored code itself is damaged, in which case the block is left alone. Every two-bit fault in a single block's protected data bits, with the stored code intact, is flagged. Some three-bit faults read as one flipped bit and are "repaired" wrongly, as in any code of distance 4; a rectangle check in the code's last bit refuses more than a quarter of them, and the run below counts both.
 
 ## Try it
 
@@ -80,7 +80,7 @@ Each row is a line of the run above.
 | **The weights change** | Encoding rewrote 444 of 576 weights. A weight moves by at most 3 parts in 128 of its power of two: 2.34% at worst, 0.70% on average in this run. The upper 14 bits are never touched. | Decide whether your model tolerates that before using this. If the weights must stay bit-identical, this is the wrong header; [`bf16_wind13.h`](bf16_wind13.md) is lossless. |
 | **One flipped bit among the upper 14** | Located and repaired exactly, in all 224 positions of a block. | Nothing. |
 | **Two flipped bits in one block** | Flagged, in all 24,976 pairs. None is "repaired" into a third value and none passes as clean. | Reload the row. The header cannot repair it. |
-| **Three flipped bits in one block** | Every one of the 1,848,224 triples is noticed, but 31,136 of them (1.7%) are "repaired" wrongly: two flips in one weight and one in another at one of the same bit positions differ from a single flip by a 2×2 rectangle of bits, which leaves every row and column parity as one flip would, and the decoder flips a bit in the second weight that was never damaged. No code of distance 4 refuses all of them. The code's last bit, reserved and always 0 until 2026-12-02, now holds a rectangle check (the parity of the odd-position upper bits of the odd-index weights), which refuses the 12,544 of the 43,680 such triples whose rectangle straddles odd and even on both sides. The rest are flagged. | A repair is right whenever at most two bits of the block were damaged. Where three or more may be, as after a burst, confirm a repaired row against a good copy. Data encoded before 2026-12-02 was checked by a CRC over 23 bits, not 24, so its blocks read as a corrupt code and are left alone (all 2,000 in a test of old-encoded rows): encode it again. |
+| **Three flipped bits in one block** | Every one of the 1,848,224 triples is noticed, but 31,136 of them (1.7%) are "repaired" wrongly: two flips in one weight and one in another at one of the same bit positions differ from a single flip by a 2×2 rectangle of bits, which leaves every row and column parity as one flip would, and the decoder flips a bit in the second weight that was never damaged. No code of distance 4 refuses all of them. The code's last bit, reserved and always 0 until 2026-12-02, now holds a rectangle check (the parity of the odd-position upper bits of the odd-index weights), which refuses the 12,544 of the 43,680 such triples whose rectangle straddles odd and even on both sides. The remaining rectangle-shaped triples are miscorrected; other triples are flagged. | A repair is right whenever at most two bits of the block were damaged. Where three or more may be, as after a burst, confirm a repaired row against a good copy. Data encoded before 2026-12-02 was checked by a CRC over 23 bits, not 24, so its blocks read as a corrupt code and are left alone (all 2,000 in a test of old-encoded rows): encode it again. |
 | **A flipped bit among the low two** | Those bits are the partner's code. The partner is then reported as having a corrupt code and is left alone; the flipped bit is **not** repaired, and that partner block is unprotected until the row is encoded again. | Treat a corrupt-code report as a reason to reload or re-encode. |
 | **A row whose length is not a multiple of 32** | Blocks are processed in pairs. The weights past the last full pair — 10 of 586 in the run — are neither changed nor protected. | Pad, or protect the remainder some other way. |
 | **One fault in each block of a pair** | Both are repaired. | Nothing. |
@@ -89,7 +89,28 @@ Each row is a line of the run above.
 
 ## What else is checked
 
-`make verify` runs this header's suite in [`src/bf16wind.c`](../src/bf16wind.c): the 560 ways three weights of a block can be chosen all give distinct signatures; 10,000 random one-bit faults repaired; 10,000 random two-bit faults detected with none miscorrected; and a block of memory wiped to zero is caught, because the code's checksum starts from a non-zero value.
+`make verify` runs this header's suite in [`src/bf16wind.c`](../src/bf16wind.c): each of the 560 triples of distinct weight positions has a combined cubic syndrome different from the candidate single-weight syndrome; 10,000 random one-bit faults repaired; 10,000 random two-bit faults detected with none miscorrected; and a block of memory wiped to zero is caught, because the code's checksum starts from a non-zero value.
+
+## Optimal one-bit rectangle check (opt-in balanced format)
+
+The original rectangle test distinguishes an odd/even checkerboard. That is a construction, not a bound. The actual protected scene is a 16-row, 14-column binary array. A rectangle changes two rows and two columns; it escapes the old column and weight-parity syndromes. The cubic syndrome excludes three distinct odd-weight positions because in GF(16) the difference from the candidate single position is the product of the three pairwise differences. Thus the only triple collisions with a singleton are three corners of a rectangle; each invisible rectangle gives exactly four miscorrectable triples.
+
+**Theorem (optimal one-bit linear check).** For any binary mask M, the additional check is the parity of the selected cells. For columns i,j, let d be the number of rows k with M[k,i] != M[k,j]. An odd rectangle uses one of these d rows and one of the remaining 16-d. Exactly d(16-d) rectangles on those columns are detected. Since d(16-d)=64-(d-8)^2, across all 91 column pairs no mask detects more than 91*64=5824 rectangles.
+
+Attain the bound by indexing rows by the sixteen vectors k in F_2^4 and columns by fourteen distinct vectors b=0,...,13. Put M[k,b]=parity(k & b). For distinct columns their difference is a nonzero binary linear functional on the sixteen rows; it has eight zeros and eight ones. Thus every column pair attains the upper bound simultaneously. The legacy odd/odd mask detects 8*8*7*7=3136. There are C(16,2)C(14,2)=10920 rectangles in total. The balanced mask detects 5824 and leaves 5096, hence 20384 triple aliases instead of 31136. This is optimal within the one-extra-linear-bit rectangle scene, not a guarantee against all multi-bit faults or all nonlinear codes.
+
+The proof also explains how to design a distinguishing instrument: maximize the separation of *whole rival differences* that the retained measurements fail to see, rather than distribute the additional bit across coordinates uniformly by intuition.
+
+The C99 implementation is in the same header; the legacy APIs keep their original encoding. For newly encoded or trusted-clean rows:
+
+```c
+bf16_ecc_encode_row_format(row, n, BF16_ECC_RECT_BALANCED);
+bf16_ecc_heal_row_format(row, n, &st, BF16_ECC_RECT_BALANCED);
+```
+
+The block and ranged variants likewise take a final format argument. The balanced layout uses a distinct CRC initialization (0x5A instead of 0xA5). For a fixed 24-bit payload the CRC update is bijective in the old CRC state (the polynomial has constant term one), so the intact old and new format checks differ for every payload. Deliberately select the format; this is not cryptographic version authentication, and corrupted stored codes can collide. Do not re-encode possibly damaged data to migrate; start from a verified clean row. The two low bits are still repurposed and the unpaired tail remains untouched.
+
+The same example program now runs both formats, including the legacy checks, 224 one-bit and 24,976 two-bit cases and all 1,848,224 protected-data three-bit cases in the balanced format: 1,827,840 flagged, 20,384 miscorrected, zero undetected. It tests refusal across the two intact formats, healing both blocks and range-assisted recovery. The proof establishes the optimum independent of test enumeration; the replay validates the code path. No throughput benchmark for the new format is claimed.
 
 ## Licence
 

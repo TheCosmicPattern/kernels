@@ -33,6 +33,74 @@ static int line(int ok, const char *what) {
     return ok;
 }
 
+
+/* Independent exhaustive replay of the opt-in format, with the existing
+ * decoder and actual codewords. No change to the legacy encoding above. */
+static int balanced_check(const uint16_t *orig) {
+    uint16_t row[32], legacy[32], work[32];
+    memcpy(row, orig, sizeof row);
+    memcpy(legacy, orig, sizeof legacy);
+    bf16_ecc_encode_row_format(row, 32, BF16_ECC_RECT_BALANCED);
+    bf16_ecc_encode_row(legacy, 32);
+    int ok = 1, rect = 0, columns = 0;
+    for (unsigned i = 0; i < 14; ++i) for (unsigned j = i+1; j < 14; ++j) {
+        unsigned n = 0;
+        for (unsigned k = 0; k < 16; ++k) {
+            unsigned mask = BF16_ECC_BALANCED_MASK[k];
+            n += ((mask >> i) ^ (mask >> j)) & 1u;
+        }
+        columns += n == 8u;
+        rect += (int)(n * (16u-n));
+    }
+    ok &= line(columns == 91 && rect == 5824,
+               "balanced format attains the one-bit rectangle upper bound: 5,824 of 10,920");
+    memcpy(work, row, sizeof work);
+    ok &= line(bf16_ecc_heal_block(work, work+16, NULL, NULL) == BF16_ECC_PARITY_CORRUPT
+               && memcmp(work, row, sizeof work) == 0, "legacy reader refuses clean balanced code without mutation");
+    memcpy(work, legacy, sizeof work);
+    ok &= line(bf16_ecc_heal_block_format(work, work+16, NULL, NULL, BF16_ECC_RECT_BALANCED) == BF16_ECC_PARITY_CORRUPT
+               && memcmp(work, legacy, sizeof work) == 0, "balanced reader refuses clean legacy code without mutation");
+    bf16_ecc_stats_t st;
+    memcpy(work, row, sizeof work);
+    bf16_ecc_heal_row_format(work, 32, &st, BF16_ECC_RECT_BALANCED);
+    ok &= line(st.clean == 2 && memcmp(work, row, sizeof work) == 0, "balanced row is clean");
+    unsigned fixed=0, pair_flag=0, triple_flag=0, triple_wrong=0, triple_other=0;
+    for (unsigned a=0; a<224; ++a) {
+        memcpy(work,row,sizeof work);
+        work[a/14] ^= (uint16_t)(1u << (2+a%14));
+        if (bf16_ecc_heal_block_format(work,work+16,NULL,NULL,BF16_ECC_RECT_BALANCED)==BF16_ECC_REPAIRED
+            && memcmp(work,row,sizeof work)==0) ++fixed;
+        for (unsigned b=a+1; b<224; ++b) {
+            memcpy(work,row,sizeof work);
+            work[a/14] ^= (uint16_t)(1u << (2+a%14));
+            work[b/14] ^= (uint16_t)(1u << (2+b%14));
+            pair_flag += bf16_ecc_heal_block_format(work,work+16,NULL,NULL,BF16_ECC_RECT_BALANCED)==BF16_ECC_MULTI_DETECTED;
+            for (unsigned c=b+1; c<224; ++c) {
+                memcpy(work,row,sizeof work);
+                work[a/14] ^= (uint16_t)(1u << (2+a%14));
+                work[b/14] ^= (uint16_t)(1u << (2+b%14));
+                work[c/14] ^= (uint16_t)(1u << (2+c%14));
+                bf16_ecc_status_t z=bf16_ecc_heal_block_format(work,work+16,NULL,NULL,BF16_ECC_RECT_BALANCED);
+                if (z==BF16_ECC_MULTI_DETECTED) ++triple_flag;
+                else if (z==BF16_ECC_REPAIRED) ++triple_wrong;
+                else ++triple_other;
+            }
+        }
+    }
+    printf("balanced: %u singles fixed, %u pairs flagged, %u triples flagged, %u triples miscorrected, %u other\n",fixed,pair_flag,triple_flag,triple_wrong,triple_other);
+    ok &= line(fixed==224 && pair_flag==24976 && triple_flag==1827840 && triple_wrong==20384 && triple_other==0,
+               "balanced format exhausts all single, double and triple protected-bit faults");
+    /* Verify both blocks' row operation and range-assisted repair. */
+    memcpy(work,row,sizeof work);
+    work[3]^=0x4000u; work[25]^=0x0100u;
+    bf16_ecc_heal_row_format(work,32,&st,BF16_ECC_RECT_BALANCED);
+    ok &= line(st.repaired==2 && memcmp(work,row,sizeof work)==0,"balanced row repairs one fault per block");
+    memcpy(work,row,sizeof work); work[3]=0x7FC0u;
+    ok &= line(bf16_ecc_heal_block_ranged_format(work,work+16,112u,127u,NULL,NULL,BF16_ECC_RECT_BALANCED)==BF16_ECC_REPAIRED
+               && ((work[3]^row[3])&0xFFFCu)==0,"balanced range-assisted repair restores upper bits");
+    return ok;
+}
+
 int main(void) {
     static uint16_t orig[K + TAIL], row[K + TAIL], work[K + TAIL];
     int all = 1;
@@ -197,6 +265,7 @@ int main(void) {
     all &= line(even_wrong > 0 && even_refused + even_wrong == even_cases,
                 "with two more flipped bits in one other weight some repairs pass the check and are wrong: an even change moves no parity");
 
+    all &= balanced_check(orig);
     printf("%s\n", all ? "PASS  every line above holds."
                        : "FAIL  a line above is BROKEN.");
     return all ? 0 : 1;

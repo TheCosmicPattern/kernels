@@ -46,6 +46,12 @@
  *   BF16_ECC_PARITY_CORRUPT  (3): Partner CRC8 mismatch -> data block left 100% untouched.
  *
  * Dependencies: <stddef.h>, <stdint.h> only (zero libc, zero float, zero mul/div).
+ * Optional balanced rectangle format (BF16_ECC_RECT_BALANCED): bit 31 uses the
+ * 16 x 14 binary character matrix M[k,b]=parity(k & b). It catches 5,824
+ * of 10,920 rectangles, optimal for one binary linear check (legacy: 3,136).
+ * Its CRC uses a distinct IV 0x5A; legacy APIs remain bit-for-bit unchanged.
+ * Select the format explicitly for encoding and every healing operation.
+ * Migrate from a verified clean copy, never by re-encoding suspect data.
  * License: Apache-2.0
  */
 #ifndef BF16_SECDED_INPLACE_H
@@ -64,6 +70,11 @@ typedef enum {
     BF16_ECC_MULTI_DETECTED = 2,
     BF16_ECC_PARITY_CORRUPT = 3
 } bf16_ecc_status_t;
+
+typedef enum {
+    BF16_ECC_RECT_LEGACY = 0,
+    BF16_ECC_RECT_BALANCED = 1
+} bf16_ecc_rect_format_t;
 
 typedef struct {
     size_t clean;
@@ -110,8 +121,9 @@ static inline uint32_t bf16_ecc_crc8_23b(uint32_t payload23) {
 }
 
 /* CRC-8 as above over 24 bits: the rectangle bit first, then payload bits 22..0. */
-static inline uint32_t bf16_ecc_crc8_24b(uint32_t rect1, uint32_t payload23) {
-    uint32_t crc = 0xA5u;
+static inline uint32_t bf16_ecc_crc8_24b_format(uint32_t rect1, uint32_t payload23,
+                                             bf16_ecc_rect_format_t format) {
+    uint32_t crc = format == BF16_ECC_RECT_BALANCED ? 0x5Au : 0xA5u;
     uint32_t fb0 = ((crc >> 7) ^ (rect1 & 1u)) & 1u;
     crc = ((crc << 1) & 0xFFu) ^ (0x07u & ((uint32_t)0u - fb0));
     for (int i = 22; i >= 0; --i) {
@@ -122,12 +134,26 @@ static inline uint32_t bf16_ecc_crc8_24b(uint32_t rect1, uint32_t payload23) {
     return crc & 0xFFu;
 }
 
-/* Compute the 32-bit self-authenticated transverse SECDED code over blk[0..15] upper 14 bits. */
-static inline uint32_t bf16_ecc_compute_code(const uint16_t blk[16]) {
+static inline uint32_t bf16_ecc_crc8_24b(uint32_t rect1, uint32_t payload23) {
+    return bf16_ecc_crc8_24b_format(rect1, payload23, BF16_ECC_RECT_LEGACY);
+}
+
+/* Every two distinct columns of this mask disagree in exactly eight rows.
+ * Therefore each column pair attains the maximum 8*8 odd rectangles. */
+static const uint16_t BF16_ECC_BALANCED_MASK[16] = {
+    0x0000u, 0x2AAAu, 0x0CCCu, 0x2666u, 0x30F0u, 0x1A5Au, 0x3C3Cu, 0x1696u, 0x3F00u, 0x15AAu, 0x33CCu, 0x1966u, 0x0FF0u, 0x255Au, 0x033Cu, 0x2996u
+};
+static inline uint32_t bf16_ecc_rect_mask(uint32_t k, bf16_ecc_rect_format_t format) {
+    if (format == BF16_ECC_RECT_BALANCED) return BF16_ECC_BALANCED_MASK[k];
+    return 0x2AAAu & ((uint32_t)0u - (k & 1u));
+}
+
+/* Compute the 32-bit transverse SECDED code over blk[0..15] upper 14 bits. */
+static inline uint32_t bf16_ecc_compute_code_format(const uint16_t blk[16], bf16_ecc_rect_format_t format) {
     uint32_t p14 = 0u, pos4 = 0u, pall = 0u, pcube = 0u, rect = 0u;
     for (uint32_t k = 0u; k < 16u; ++k) {
         uint32_t hi = ((uint32_t)blk[k]) >> 2;
-        rect ^= (hi & 0x2AAAu) & ((uint32_t)0u - (k & 1u));
+        rect ^= hi & bf16_ecc_rect_mask(k, format);
         uint32_t par = bf16_ecc_parity14(hi);
         uint32_t pm = (uint32_t)0u - par;
         p14   ^= hi;
@@ -140,8 +166,12 @@ static inline uint32_t bf16_ecc_compute_code(const uint16_t blk[16]) {
                        | ((pall & 1u) << 18)
                        | ((pcube & 0xFu) << 19);
     uint32_t r = bf16_ecc_parity14(rect);
-    uint32_t crc8 = bf16_ecc_crc8_24b(r, payload23);
+    uint32_t crc8 = bf16_ecc_crc8_24b_format(r, payload23, format);
     return payload23 | (crc8 << 23) | (r << 31);
+}
+
+static inline uint32_t bf16_ecc_compute_code(const uint16_t blk[16]) {
+    return bf16_ecc_compute_code_format(blk, BF16_ECC_RECT_LEGACY);
 }
 
 /* Pack / unpack the 32-bit code across b0..b1 of 16 partner BF16 weights. */
@@ -162,33 +192,38 @@ static inline uint32_t bf16_ecc_unpack_lsb2(const uint16_t partner[16]) {
 
 /* Encode an entire row of BF16 weights in-place (processes pairs of 16-weight blocks,
  * i.e. floor(n_weights / 32) * 32 weights, with ZERO extra bytes). */
-static inline void bf16_ecc_encode_row(uint16_t *row, size_t n_weights) {
+static inline void bf16_ecc_encode_row_format(uint16_t *row, size_t n_weights, bf16_ecc_rect_format_t format) {
     for (size_t b = 0u; b + 32u <= n_weights; b += 32u) {
-        uint32_t c0 = bf16_ecc_compute_code(&row[b]);
-        uint32_t c1 = bf16_ecc_compute_code(&row[b + 16u]);
+        uint32_t c0 = bf16_ecc_compute_code_format(&row[b], format);
+        uint32_t c1 = bf16_ecc_compute_code_format(&row[b + 16u], format);
         bf16_ecc_pack_lsb2(&row[b + 16u], c0);
         bf16_ecc_pack_lsb2(&row[b], c1);
     }
 }
 
+static inline void bf16_ecc_encode_row(uint16_t *row, size_t n_weights) {
+    bf16_ecc_encode_row_format(row, n_weights, BF16_ECC_RECT_LEGACY);
+}
+
 /* Verify and heal 16-weight block `blk` using its partner block `partner`.
  * If BF16_ECC_REPAIRED is returned and out_pos/out_mask are non-NULL, reports exact weight
  * index (0..15) and flipped bitmask (within bits [15:2]). */
-static inline bf16_ecc_status_t bf16_ecc_heal_block(
+static inline bf16_ecc_status_t bf16_ecc_heal_block_format(
     uint16_t blk[16],
     const uint16_t partner[16],
     uint32_t *out_pos,
-    uint16_t *out_mask
+    uint16_t *out_mask,
+    bf16_ecc_rect_format_t format
 ) {
     uint32_t stored = bf16_ecc_unpack_lsb2(partner);
     uint32_t st_pay = stored & 0x7FFFFFu;
     uint32_t st_r = stored >> 31;
     uint32_t st_crc = (stored >> 23) & 0xFFu;
-    if (st_crc != bf16_ecc_crc8_24b(st_r, st_pay)) {
+    if (st_crc != bf16_ecc_crc8_24b_format(st_r, st_pay, format)) {
         return BF16_ECC_PARITY_CORRUPT;
     }
 
-    uint32_t live_all = bf16_ecc_compute_code(blk);
+    uint32_t live_all = bf16_ecc_compute_code_format(blk, format);
     uint32_t live = live_all & 0x7FFFFFu;
     uint32_t diff = live ^ st_pay;
     uint32_t drect = (live_all >> 31) ^ st_r;
@@ -204,8 +239,8 @@ static inline bf16_ecc_status_t bf16_ecc_heal_block(
     if (dpall == 1u
         && bf16_ecc_popcnt14(dp14) == 1u
         && dpcube == (uint32_t)BF16_ECC_GF16_CUBE[dpos4]
-        /* one flip at weight dpos4, bit b changes RECT iff both are odd */
-        && drect == ((dpos4 & 1u) & ((dp14 & 0x2AAAu) != 0u ? 1u : 0u))) {
+        /* one flip changes RECT iff the selected mask contains it */
+        && drect == ((dp14 & bf16_ecc_rect_mask(dpos4, format)) != 0u ? 1u : 0u)) {
         uint16_t mask = (uint16_t)(dp14 << 2);
         blk[dpos4] ^= mask;
         if (out_pos)  *out_pos  = dpos4;
@@ -216,6 +251,12 @@ static inline bf16_ecc_status_t bf16_ecc_heal_block(
     return BF16_ECC_MULTI_DETECTED;
 }
 
+static inline bf16_ecc_status_t bf16_ecc_heal_block(
+    uint16_t blk[16], const uint16_t partner[16], uint32_t *out_pos, uint16_t *out_mask
+) {
+    return bf16_ecc_heal_block_format(blk, partner, out_pos, out_mask, BF16_ECC_RECT_LEGACY);
+}
+
 /* Heal a block as above and, where that flags a fault it cannot repair, repair a whole-word
  * overwrite of one weight: if exactly one weight's exponent field lies outside [emin, emax]
  * (the range the caller knows its weights lie in; exponent field 0 is never counted), the column
@@ -224,18 +265,19 @@ static inline bf16_ecc_status_t bf16_ecc_heal_block(
  * otherwise the change is reverted and the block stays flagged. A second weight changed by an
  * even number of bits at the same time can still pass that test (examples/
  * bf16_secded_inplace_example.c counts it). */
-static inline bf16_ecc_status_t bf16_ecc_heal_block_ranged(
+static inline bf16_ecc_status_t bf16_ecc_heal_block_ranged_format(
     uint16_t blk[16],
     const uint16_t partner[16],
     uint32_t emin,
     uint32_t emax,
     uint32_t *out_pos,
-    uint16_t *out_mask
+    uint16_t *out_mask,
+    bf16_ecc_rect_format_t format
 ) {
-    bf16_ecc_status_t s = bf16_ecc_heal_block(blk, partner, out_pos, out_mask);
+    bf16_ecc_status_t s = bf16_ecc_heal_block_format(blk, partner, out_pos, out_mask, format);
     if (s != BF16_ECC_MULTI_DETECTED) return s;
     uint32_t stored = bf16_ecc_unpack_lsb2(partner);
-    uint32_t dp14 = (bf16_ecc_compute_code(blk) ^ stored) & 0x3FFFu;
+    uint32_t dp14 = (bf16_ecc_compute_code_format(blk, format) ^ stored) & 0x3FFFu;
     if (dp14 == 0u) return s;
     uint32_t k_out = 16u, n_out = 0u;
     for (uint32_t k = 0u; k < 16u; ++k) {
@@ -245,18 +287,27 @@ static inline bf16_ecc_status_t bf16_ecc_heal_block_ranged(
     if (n_out != 1u) return s;
     uint16_t mask = (uint16_t)(dp14 << 2);
     blk[k_out] ^= mask;
-    if (bf16_ecc_compute_code(blk) != stored) { blk[k_out] ^= mask; return s; }
+    if (bf16_ecc_compute_code_format(blk, format) != stored) { blk[k_out] ^= mask; return s; }
     if (out_pos)  *out_pos  = k_out;
     if (out_mask) *out_mask = mask;
     return BF16_ECC_REPAIRED;
 }
 
+static inline bf16_ecc_status_t bf16_ecc_heal_block_ranged(
+    uint16_t blk[16], const uint16_t partner[16], uint32_t emin, uint32_t emax,
+    uint32_t *out_pos, uint16_t *out_mask
+) {
+    return bf16_ecc_heal_block_ranged_format(blk, partner, emin, emax, out_pos, out_mask,
+                                            BF16_ECC_RECT_LEGACY);
+}
+
 /* Verify and heal an entire BF16 row of length n_weights (multiple of 32). */
-static inline void bf16_ecc_heal_row(uint16_t *row, size_t n_weights, bf16_ecc_stats_t *st) {
+static inline void bf16_ecc_heal_row_format(uint16_t *row, size_t n_weights, bf16_ecc_stats_t *st,
+                                            bf16_ecc_rect_format_t format) {
     bf16_ecc_stats_t acc = { 0u, 0u, 0u, 0u };
     for (size_t b = 0u; b + 32u <= n_weights; b += 32u) {
-        bf16_ecc_status_t r0 = bf16_ecc_heal_block(&row[b], &row[b + 16u], NULL, NULL);
-        bf16_ecc_status_t r1 = bf16_ecc_heal_block(&row[b + 16u], &row[b], NULL, NULL);
+        bf16_ecc_status_t r0 = bf16_ecc_heal_block_format(&row[b], &row[b + 16u], NULL, NULL, format);
+        bf16_ecc_status_t r1 = bf16_ecc_heal_block_format(&row[b + 16u], &row[b], NULL, NULL, format);
         if (r0 == BF16_ECC_CLEAN) acc.clean++;
         else if (r0 == BF16_ECC_REPAIRED) acc.repaired++;
         else if (r0 == BF16_ECC_MULTI_DETECTED) acc.multi_detected++;
@@ -268,6 +319,10 @@ static inline void bf16_ecc_heal_row(uint16_t *row, size_t n_weights, bf16_ecc_s
         else acc.parity_corrupt++;
     }
     if (st) *st = acc;
+}
+
+static inline void bf16_ecc_heal_row(uint16_t *row, size_t n_weights, bf16_ecc_stats_t *st) {
+    bf16_ecc_heal_row_format(row, n_weights, st, BF16_ECC_RECT_LEGACY);
 }
 
 #ifdef __cplusplus
