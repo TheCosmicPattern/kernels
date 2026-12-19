@@ -14,6 +14,8 @@ Each header compiles **alone** in an empty directory; no build system and no mod
 
 > **Status: draft working form.** Scope and footing per statement: [`OPEN_STATEMENTS.md`](OPEN_STATEMENTS.md). Author-maintained errata (kept after fixing): [`ERRATA.md`](ERRATA.md). Independent objections: [`OUTSIDE_REPORTS.md`](OUTSIDE_REPORTS.md).
 
+**Workshop connection.** The exact winner is certified by the retained prescreen bounds, not by a small observed output or an assumed negligible omitted sum. The [signed trajectory-return theorem](https://github.com/TheCosmicPattern/navier-stokes/blob/main/docs/analysis/trajectory_return.md) carries this accounting principle into a differential equation (with a distinct analytic stability proof). [Shared atlas](https://github.com/TheCosmicPattern/TheCosmicPattern/blob/main/ATLAS.md#when-the-missing-relation-becomes-the-next-calculation).
+
 ## Verify
 
 ```bash
