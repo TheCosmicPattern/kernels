@@ -1,10 +1,12 @@
-# kernels — exact arithmetic for neural network weights
+# Kernels — exact arithmetic, weight storage and fault protection
+
+Eight standalone C99 headers for reproducible accumulation, certified output screening, lossless BF16 row access, and error detection/correction. Each technique has a separate guarantee, baseline and failure case.
 
 **The same four terms sum to `0`, `1`, or `2` in float32, depending on loop order. Here they sum to `2` in all `24` orders.** On `SmolLM2-135M-Instruct`, the output-head prescreen skips **`47.29%` of weight–input products** using bounds that keep the exact winner; lossless row storage uses **`13.0122` bits per weight** with `O(1)` row access and **`0` bit errors across `204,672` rows**. A separate in-place code repairs single-bit faults in the protected bits with **`0` extra storage bytes**.
 
 Run `make verify` and `make examples` for the arithmetic and fault witnesses; the [measurement table below](#what-each-one-does-and-what-it-is-measured-against) gives the checkpoint commands and input counts. The `47.29%` is a product-count reduction on `256` hidden states, not end-to-end inference speed. Lossless packing keeps every weight bit; **in-place SECDED instead uses the two lowest mantissa bits of each weight for parity**, changing the weights while protecting their upper `14` bits.
 
-Eight standalone, zero-dependency C99 headers (`-std=c99 -O3 -Wall -Wextra -Werror`) implement the distinction: **ordered arithmetic for magnitudes; finite-field parity for framing, locating, and healing.** Exact accumulation spans `200` octaves down to `2^-133`; the `.safetensors` locator finds tensor byte ranges without a JSON parser. The failed Hamming-snapping experiment and its perplexity measurements remain in [What broke on the way here](#what-broke-on-the-way-here) and [`docs/POSTMORTEM.md`](docs/POSTMORTEM.md).
+Build with `-std=c99 -O3 -Wall -Wextra -Werror`. The core distinction is **ordered arithmetic for magnitudes; finite-field parity for framing, locating, and healing.** Exact accumulation spans `200` octaves down to `2^-133`; the `.safetensors` locator finds tensor byte ranges without a JSON parser. The failed Hamming-snapping experiment and its perplexity measurements remain in [What broke on the way here](#what-broke-on-the-way-here) and [`docs/POSTMORTEM.md`](docs/POSTMORTEM.md).
 
 - **Ordered magnitude (`bf16_wind13.h`, `exact_dot_f40.h`, `argmax_prescreen.h`, `tier_gemv.h`):** lossless `O(1)` row storage (`0` bit errors across `204,672` rows), `200`-octave exact accumulation down to subnormal `2^-133`, rigorous output-vocab pruning, and zero-float 640-bit interval-certified exponent-tier GEMV.
 - **Unordered finite-field parity & locating (`bf16_secded_inplace.h`, `epoch_stream.h`, `mersenne_tess.h`, `safetensors_locate.h`):** `224/224` 1-bit heals & `24,976/24,976` 2-bit detections in 2 mantissa LSBs, `1.000×` bijective stream framing, divide-free shard fault localization, and zero-JSON ASan/UBSan-clean `.safetensors` byte-range locating (`272/272` tensors).
@@ -13,8 +15,6 @@ Eight standalone, zero-dependency C99 headers (`-std=c99 -O3 -Wall -Wextra -Werr
 Each header compiles **alone** in an empty directory; no build system and no model weights are distributed.
 
 > **Status: draft working form.** Scope and footing per statement: [`OPEN_STATEMENTS.md`](OPEN_STATEMENTS.md). Author-maintained errata (kept after fixing): [`ERRATA.md`](ERRATA.md). Independent objections: [`OUTSIDE_REPORTS.md`](OUTSIDE_REPORTS.md).
-
-**Workshop connection.** The exact winner is certified by the retained prescreen bounds, not by a small observed output or an assumed negligible omitted sum. The [signed trajectory-return theorem](https://github.com/TheCosmicPattern/navier-stokes/blob/main/docs/analysis/trajectory_return.md) carries this accounting principle into a differential equation (with a distinct analytic stability proof). [Shared atlas](https://github.com/TheCosmicPattern/TheCosmicPattern/blob/main/ATLAS.md#when-the-missing-relation-becomes-the-next-calculation).
 
 ## Verify
 
@@ -175,3 +175,5 @@ predate the results; [`AI_USE.md`](AI_USE.md) says what they are and where
 they are written.
 Contributing, and what this repository claims so you know what to attack:
 [`CONTRIBUTING.md`](CONTRIBUTING.md).
+
+[Explore connected scenes](https://github.com/TheCosmicPattern/TheCosmicPattern/blob/main/ATLAS.md#where-did-the-missing-contribution-go) · [Workshop map](https://github.com/TheCosmicPattern/TheCosmicPattern).
