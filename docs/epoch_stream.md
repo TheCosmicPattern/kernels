@@ -30,6 +30,17 @@ r_t=\begin{cases}0,&j_t\bmod16=0,\\s_t,&\text{otherwise.}\end{cases}$$
 
 The surface and its reset condition are both available in $j_t$. Thus $j_{t-1}$ supplies exactly the state needed at $t$. At the first position the initialized residue is zero.
 
+Keep the current frame fixed at hexadecimal `2A`. Its surface is decimal 39.
+
+| Original preceding frame, hex | Surface | Residue left for the next byte | Source decoded at `2A` |
+|---|---:|---:|---:|
+| `00` | 0 | 0 | 39 |
+| `10` | 30 | 0, because it resets | 39 |
+| `01` | 1 | 1 | 38 |
+| `2A` | 39 | 39 | 0 |
+
+A nonzero surface can leave the same future residue as zero. A zero source can occur while that residue is nonzero. Forgetting which predecessor participates loses the distinction; reading the same adjacent occurrences in a different order does not.
+
 **Why a checkpoint fits in one byte.** The sixteen zero-syndrome frames all leave residue zero. Each of the other 240 frames leaves a different noncodeword surface. There are 241 reachable residues, so eight bits suffice. Fewer than eight cannot distinguish them. The same next frame decodes to a different source byte for each residue.
 
 The old `whole,pin` state additionally retains the absolute XOR prefix. Applying the same XOR change to both leaves all future input/output unchanged. Saving that history can be useful, but it is unnecessary for subsequent decoding alone.

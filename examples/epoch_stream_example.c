@@ -109,6 +109,11 @@ int main(void) {
     for (unsigned r = 0; r < 256; ++r) distinct += reachable[r];
     all &= line(local && distinct == 241,
                 "65536 adjacent frames agree; 241 future-distinct residues fit in one checkpoint byte");
+    all &= line(epoch_decode_from_previous(0x00u,0x2Au) == 39u &&
+                epoch_decode_from_previous(0x10u,0x2Au) == 39u &&
+                epoch_decode_from_previous(0x01u,0x2Au) == 38u &&
+                epoch_decode_from_previous(0x2Au,0x2Au) == 0u,
+                "fixed frame 2A: reset at a nonzero surface, changed source and a zero source remain distinct");
 
     /* An omitted predecessor can be replaced exactly iff its residue agrees
      * with the newly adjacent predecessor. Check changing both participants. */
