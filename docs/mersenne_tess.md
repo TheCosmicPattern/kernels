@@ -6,12 +6,12 @@ The [C99 example](../examples/mersenne_tess_example.c) compares files in both or
 
 ## What it does
 
-It keeps a small rolling fingerprint of a byte stream, `w` bits wide, where `w` is a number of the form `2^r − 1` (7, 31, 63). Each byte rotates the fingerprint by one bit and is XORed in.
+It keeps a small rolling fingerprint of a byte stream, `w` bits wide, where `w` is a number of the form `2^r − 1` (7, 15, 31, 63). Each byte rotates the fingerprint by one bit and is XORed in.
 
 Two things follow from that shape.
 
 - **Fingerprints compose.** The fingerprint of two pieces joined end to end is computed from the two pieces' fingerprints and the second piece's length, without reading either piece again: `F(a‖b) = rotl(F(a), |b|) ^ F(b)`. So the fingerprint of a large shard can be assembled from parts fingerprinted separately, in any grouping.
-- **The stream cuts itself into spans.** A nonzero palindrome or a single mismatched mirror pair closes a span. The sieve records its fingerprint and end, then starts a fresh accumulator. A suffix can include bytes even when its final value is zero.
+- **The stream cuts itself into spans.** A nonzero palindrome or a single mismatched mirror pair closes a span. The sieve records its fingerprint and end, then starts a fresh accumulator. A suffix can include bytes even when its final value is zero. The complete fingerprint is obtained by composing these recorded spans and the suffix using their actual lengths. Both byte and word inputs use the same closing law; the wider input only changes which value is folded. The example checks matching spans on every prefix of the 256-byte alphabet and recomposes the whole fingerprint for both byte and wide-word records.
 
 **What does a zero occupy?** For a single byte `01` followed by $k$ zero bytes the whole fingerprint is $2^{k\bmod w}$. Put that byte last and the result is 1. Each zero rotates the previous value even though its own XOR contribution vanishes. The fingerprints agree exactly at whole turns. Span records can still differ there because the `01` closes at a different place. Regrouping adjacent pieces preserves the order. Exchanging them can change it.
 
@@ -39,6 +39,7 @@ the same flip at width 7: 2022 spans; first differing span covers bytes [2500, 2
   ok      at width 7 the bracket is narrower than at width 31, and still holds the flipped byte
   ok      a buffer compared with itself reports no difference
   ok      262144 ordered byte comparisons and 28 suffix cases at widths 7, 15, 31 and 63
+  ok      1028 prefixes retain the same byte/word spans and recompose the fingerprint
   ok      a single 1 before or after 232 zero runs agrees exactly at whole turns
   ok      two flips of the same bit 31 bytes apart leave the width-31 fingerprint unchanged
   ok      the same two flips are seen at width 63

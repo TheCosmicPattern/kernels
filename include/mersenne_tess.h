@@ -116,34 +116,24 @@ typedef struct {
     uint64_t tail;
 } mtess_level_t;
 
-/* Split a byte stream by the stated palindrome and mirror-pair conditions.
- * Each output array must hold n elements. The remaining suffix is in out_tail. */
-static inline size_t mtess_sieve_bytes(
-    const uint8_t *in_bytes,
-    size_t n,
-    int m,
-    uint64_t *out_cw,
-    uint8_t *out_tag,
-    size_t *out_end,
-    uint64_t *out_tail
+/* The span law depends on the folded value, not on its input width.
+ * Keep typed entry points; share the closure decision and recorded endpoints. */
+static inline size_t mtess__sieve(
+    const void *input, int words, size_t n, int m,
+    uint64_t *out_cw, uint8_t *out_tag, size_t *out_end, uint64_t *out_tail
 ) {
     uint64_t acc = 0ULL;
     size_t n_ep = 0u;
     for (size_t i = 0u; i < n; ++i) {
-        acc = mtess_rotl1(acc, m) ^ mtess_fold_in((uint64_t)in_bytes[i], m);
+        uint64_t value = words ? ((const uint64_t *)input)[i]
+                               : ((const uint8_t *)input)[i];
+        acc = mtess_rotl1(acc, m) ^ mtess_fold_in(value, m);
         int fp = -1;
         int dc = mtess_mirror_class(acc, m, &fp);
-        if (dc == 1) {
+        if (dc == 1 || (dc == 0 && acc != 0ULL)) {
             out_cw[n_ep] = acc;
-            out_tag[n_ep] = (uint8_t)fp;
-            out_end[n_ep] = i + 1u;
-            n_ep++;
-            acc = 0ULL;
-        } else if (dc == 0 && acc != 0ULL) {
-            out_cw[n_ep] = acc;
-            out_tag[n_ep] = 0xFEu;
-            out_end[n_ep] = i + 1u;
-            n_ep++;
+            out_tag[n_ep] = dc == 1 ? (uint8_t)fp : 0xFEu;
+            out_end[n_ep++] = i + 1u;
             acc = 0ULL;
         }
     }
@@ -151,37 +141,19 @@ static inline size_t mtess_sieve_bytes(
     return n_ep;
 }
 
-static inline size_t mtess_sieve_u64(
-    const uint64_t *in_vals,
-    size_t n,
-    int m,
-    uint64_t *out_cw,
-    uint8_t *out_tag,
-    size_t *out_end,
-    uint64_t *out_tail
+/* Each output array must hold n elements. The remaining suffix is out_tail. */
+static inline size_t mtess_sieve_bytes(
+    const uint8_t *in_bytes, size_t n, int m,
+    uint64_t *out_cw, uint8_t *out_tag, size_t *out_end, uint64_t *out_tail
 ) {
-    uint64_t acc = 0ULL;
-    size_t n_ep = 0u;
-    for (size_t i = 0u; i < n; ++i) {
-        acc = mtess_rotl1(acc, m) ^ mtess_fold_in(in_vals[i], m);
-        int fp = -1;
-        int dc = mtess_mirror_class(acc, m, &fp);
-        if (dc == 1) {
-            out_cw[n_ep] = acc;
-            out_tag[n_ep] = (uint8_t)fp;
-            out_end[n_ep] = i + 1u;
-            n_ep++;
-            acc = 0ULL;
-        } else if (dc == 0 && acc != 0ULL) {
-            out_cw[n_ep] = acc;
-            out_tag[n_ep] = 0xFEu;
-            out_end[n_ep] = i + 1u;
-            n_ep++;
-            acc = 0ULL;
-        }
-    }
-    if (out_tail) *out_tail = acc;
-    return n_ep;
+    return mtess__sieve(in_bytes, 0, n, m, out_cw, out_tag, out_end, out_tail);
+}
+
+static inline size_t mtess_sieve_u64(
+    const uint64_t *in_vals, size_t n, int m,
+    uint64_t *out_cw, uint8_t *out_tag, size_t *out_end, uint64_t *out_tail
+) {
+    return mtess__sieve(in_vals, 1, n, m, out_cw, out_tag, out_end, out_tail);
 }
 
 static inline void mtess_ascent_deltas(const uint64_t *cw, size_t n_ep, int m, uint64_t *out_nxt) {

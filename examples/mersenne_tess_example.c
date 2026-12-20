@@ -84,6 +84,46 @@ static int short_record(const uint8_t *a, size_t n, const uint8_t *b, size_t k,
     return mtess_localize(&x,1,&y,1,NULL,&lo,&hi) == index && lo == start && hi == stop;
 }
 
+/* Reconstruct the whole fingerprint from the span values and actual lengths.
+ * The unclosed suffix participates even when its value is zero. */
+static uint64_t record_value(const mtess_level_t *r) {
+    uint64_t whole = 0;
+    size_t prev = 0;
+    for (size_t j = 0; j < r->n_ep; ++j) {
+        whole = mtess_compose(whole, r->cw[j], r->end[j] - prev, r->m);
+        prev = r->end[j];
+    }
+    return mtess_compose(whole, r->tail, r->n_in - prev, r->m);
+}
+
+static int same_span_law(void) {
+    uint8_t bytes[256], ta[256], tb[256];
+    uint64_t words[256], wide[256], ca[256], cb[256];
+    size_t ea[256], eb[256];
+    for (size_t i = 0; i < 256; ++i) {
+        bytes[i] = (uint8_t)i;
+        words[i] = i;
+        wide[i] = (UINT64_C(1) << (i % 64)) ^ i;
+    }
+    for (int w = 7; w <= 63; w = 2*w + 1) {
+        uint64_t direct_wide = 0;
+        for (size_t n = 0; n <= 256; ++n) {
+            mtess_level_t a = {w,n,0,ca,ta,ea,0}, b = {w,n,0,cb,tb,eb,0};
+            a.n_ep = mtess_sieve_bytes(bytes,n,w,ca,ta,ea,&a.tail);
+            b.n_ep = mtess_sieve_u64(words,n,w,cb,tb,eb,&b.tail);
+            if (a.n_ep != b.n_ep || a.tail != b.tail ||
+                memcmp(ca,cb,a.n_ep*sizeof(*ca)) ||
+                memcmp(ta,tb,a.n_ep*sizeof(*ta)) ||
+                memcmp(ea,eb,a.n_ep*sizeof(*ea)) ||
+                record_value(&a) != mtess_fold_bytes(bytes,n,w)) return 0;
+            if (n) direct_wide = mtess_rotl1(direct_wide,w) ^ mtess_fold_in(wide[n-1],w);
+            b.n_ep = mtess_sieve_u64(wide,n,w,cb,tb,eb,&b.tail);
+            if (record_value(&b) != direct_wide) return 0;
+        }
+    }
+    return 1;
+}
+
 static int boundary_cases(void) {
     const uint8_t zero[] = {1,0}, one[] = {1,1};
     int ok = 1;
@@ -188,6 +228,8 @@ int main(void) {
                 "a buffer compared with itself reports no difference");
     all &= line(boundary_cases(),
                 "262144 ordered byte comparisons and 28 suffix cases at widths 7, 15, 31 and 63");
+    all &= line(same_span_law(),
+                "1028 prefixes retain the same byte/word spans and recompose the fingerprint");
     /* A zero byte still occupies a rotating position. Check the order on
      * both sides of a gap, including the return after a complete period. */
     int order = 1;
