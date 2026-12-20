@@ -11,8 +11,9 @@
  *   - Composition law:  F(a || b) = rotl_w(F(a), |b|) ^ F(b)
  *   - Mersenne modulo:  k mod (2^r - 1) via bit-folding (zero udiv, zero mul)
  *   - Span closure: d = (acc ^ mirror_w(acc)) & mask(w >> 1)
- *       d == 0            -> palindrome closure (tag = 0xFE)
- *       (d & (d - 1))==0  -> unique mirror-pair closure (tag = ctz(d))
+ *       d == 0 and acc != 0              -> palindrome closure (tag = 0xFE)
+ *       d != 0 and (d & (d - 1)) == 0   -> one mirror-pair closure (tag = ctz(d))
+ *       acc == 0                         -> keep the span open
  *
  * Dependencies: <stddef.h>, <stdint.h> only (freestanding C99, zero libc, zero float/mul/div).
  * License: Apache-2.0
@@ -141,7 +142,9 @@ static inline size_t mtess__sieve(
     return n_ep;
 }
 
-/* Each output array must hold n elements. The remaining suffix is out_tail. */
+/* Both typed entry points take three output arrays, each with room for n
+ * elements. A non-null out_tail receives the remaining suffix value. Its
+ * length is n minus the final recorded end, or n if no span closed. */
 static inline size_t mtess_sieve_bytes(
     const uint8_t *in_bytes, size_t n, int m,
     uint64_t *out_cw, uint8_t *out_tag, size_t *out_end, uint64_t *out_tail
