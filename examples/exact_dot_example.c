@@ -91,6 +91,29 @@ int main(void) {
     all &= line(exact_ok && float_differs,
                 "three terms, six orders: exact is 2^-41 in all six; float32 is not");
 
+    /* The large terms cancel across stages. Compare with the surviving term
+       itself, including its sign, across the normal/subnormal BF16 boundary. */
+    int survived = 0;
+    for (int e = -133; e <= -121; ++e) {
+        uint16_t magnitude = (uint16_t)(e < -126 ? 1u << (e + 133) : (unsigned)(e + 127) << 7);
+        for (unsigned sign = 0; sign < 2; ++sign) {
+            const uint16_t weight[] = {0x3f80u, (uint16_t)(magnitude | (sign << 15)), 0xd380u};
+            const uint32_t input[] = {0x3f800000u, 0x3f800000u, 0x2b800000u};
+            exact_f40_t expected = pow2(e, (int)sign);
+            for (int i = 0; i < 6; ++i) {
+                uint16_t wp[3];
+                exact_f40_t xp[3], result = {0u, 0u};
+                for (int j = 0; j < 3; ++j) {
+                    wp[j] = weight[order[i][j]];
+                    xp[j] = exact_f40_from_f32_bits(input[order[i][j]]);
+                }
+                exact_dot_status_t status = exact_dot_bf16_f40_checked(wp, xp, 3, &scratch, &result, NULL);
+                survived += status == EXACT_DOT_OK && result.m == expected.m && result.xw == expected.xw;
+            }
+        }
+    }
+    all &= line(survived == 156, "156 signed cancellation cases retain their exact surviving term");
+
     /* ---- Part 1b: every evaluation tree and its rounding residual ------ */
     /* A sequential order fixes only which term comes first. Three terms can
      * also be added as a + (b + c): 6 orders x 2 bracketings = 12 ordered

@@ -75,7 +75,7 @@ int dot(const uint16_t *w_bf16, const uint32_t *x_f32_bits, size_t k,
 ## The edges
 
 **Can workers merge their local rounding states?** On this path the
-leading bit is at position 124. At magnitude 2^100 the low unit is 2^−24.
+leading bit is the 124th bit, counting the low bit as the first. At magnitude 2^100 the low unit is 2^−23.
 Adding either 2^−30 or 2^−31 in the same sign leaves identical fields,
 including the tail. The example checks both signs. Now add the two tiles
 $(2^{100}+2^{-30})+(-2^{100}-2^{-31})$. The exact sum is $2^{-31}$.
@@ -107,6 +107,19 @@ These entry points expect valid arrays and normalized F40 inputs. The checked ca
 | **Scratch memory** | the caller supplies 1,667,072 bytes; the header allocates nothing | the same. Keep it static or on the heap, one per thread. |
 
 ### One row this header used to get wrong
+
+The three products $1,\;\pm 2^{-126},\;-1$ sum exactly to their middle term.
+With weights $(1,\pm 2^{-126},-2^{40})$ and inputs $(1,1,2^{-40})$, the
+staged calculation used to return a successful zero. The small product had
+survived only as a sign when the two units cancelled. The example checks
+both signs and all six column orders for every exponent from −133 to −121.
+
+The row's product exponents and length bound the number of bits needed by
+either sign. If that bound exceeds the 124-bit accumulator, the routine
+reuses the column-table storage to sum the original products in integer
+limbs. It subtracts the sign totals before rounding. This costs an extra
+pass for wide rows. Inputs below the staged alignment range go directly
+to the limb calculation. The stage count reports only staged passes.
 
 The sum is consumed in stages, each taking every input bit within 40 binary places of the largest exponent still outstanding. An integer test ends the loop as soon as nothing left can change the rounded result, which for ordinary rows is after one or two stages.
 
