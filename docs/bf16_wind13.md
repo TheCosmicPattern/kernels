@@ -44,15 +44,22 @@ PASS  packed rows read back bit for bit; an unpackable row is refused whole.
 ```c
 #include "bf16_wind13.h"
 
-size_t stride = bf16_wind13_row_bytes(K);               /* bytes per packed row */
-
-if (bf16_wind13_pack_row(row, K, dst, stride, NULL) != BF16_WIND13_OK) {
-    /* this row does not fit the format: store it another way */
+int main(void) {
+    const uint16_t row[] = {0x3f80, 0xbf80, 0x4000}; /* 1, -1, 2 */
+    uint8_t packed[6]; /* one header byte and 39 payload bits */
+    uint16_t restored[3];
+    size_t written;
+    if (bf16_wind13_pack_row(row, 3, packed, sizeof packed, &written) != BF16_WIND13_OK)
+        return 1;
+    if (bf16_wind13_unpack_row(packed, written, 3, restored) != BF16_WIND13_OK)
+        return 1;
+    for (size_t i = 0; i < 3; ++i)
+        if (restored[i] != row[i]) return 1;
+    return 0;
 }
-bf16_wind13_unpack_row(file + r * stride, stride, K, out);   /* row r, directly */
 ```
 
-`bf16_wind13_measure_row()` reports a row's lowest and highest exponent and whether it fits, without packing it.
+`bf16_wind13_measure_row()` reports the lowest and highest exponent before packing. Once all equal-width rows are packed, row `r` begins at byte `r * bf16_wind13_row_bytes(K)`. For a third-row read, see [the multi-row example](../examples/bf16_wind13_example.c). If a row is refused, the caller must keep its original words or record an alternative representation before relying on that layout.
 
 ## What to know before relying on it
 
@@ -72,7 +79,7 @@ The caller supplies valid arrays and checks the returned status before using out
 | :--- | :--- | :--- |
 | **A row that does not fit** | If a row's exponents span more than 31, `bf16_wind13_pack_row()` returns `BF16_WIND13_ERR_SPAN_OVERFLOW` **and writes nothing**. It never truncates a weight to make it fit. | Check the return value. The header has no second encoding for such a row. The companion proposal's answer is to leave any tensor that has one in its original form. |
 | **An exact zero** | Both signed zeros have exponent field 0. A nonempty row containing either one fits exactly when its largest exponent field is at most 31. The example changes that field from 31 to 32 with the same signed zeros. | Measure masked and pruned rows too. For an accepted row both zero signs survive unpacking. |
-| **Subnormals, infinities, NaN** | No special case. Each is a sign, an exponent field and a mantissa like any other weight, and counts toward the row's span. | Nothing, beyond the row fitting. |
+| **Subnormals, infinities, NaNs** | Packing and unpacking preserve the exact bits when the row fits, including a NaN's payload. | The accumulator uses a finite-weight lookup table. Bitwise round-trip of a NaN or infinity establishes storage fidelity only. |
 | **Buffer sizes** | Packing and unpacking both return `BF16_WIND13_ERR_BUF_TOO_SMALL` if the buffer is shorter than `bf16_wind13_row_bytes(K)`. | Size buffers with that function. |
 | **Size overflow** | `bf16_wind13_row_bytes(K)` returns zero if the exact stride is unrepresentable. Packing, unpacking and accumulation refuse unrepresentable array sizes. | Check for zero before allocating or multiplying by a row count. |
 | **Byte order** | The 13-bit fields are written as a little-endian bit stream, one byte at a time. | Nothing: the bytes are the same on any host. |

@@ -167,8 +167,9 @@ static inline bf16_wind13_status_t bf16_wind13_unpack_row(
 }
 
 /*
- * Compact 1 KiB (64-bucket = 32 relative exponents x 2 sign faces x 2 CSA words)
- * exact carry-save accumulator directly over packed 13-bit descriptors.
+ * Accumulate directly from packed descriptors. There are 64 buckets:
+ * 32 exponent offsets for each of two signs. Each bucket holds two uint64_t
+ * words (sum and carry), so the bucket array occupies 1,024 bytes.
  *
  * Compared to a naive 256-exponent bucket plane (8,192 B), this shrinks the
  * active carry-save plane 8x down to 1,024 B (16 cache lines of 64 B, or 8 of 128 B as on
@@ -178,6 +179,11 @@ static inline bf16_wind13_status_t bf16_wind13_unpack_row(
  * That check found (2026-12-02) that exponent field 0 was read with an implicit leading
  * one, so an exact zero added 128 * q and a subnormal (128 + m) * q; both are now read
  * as exact_dot_f40.h reads them.
+ *
+ * Bucket sums use unsigned 64-bit arithmetic; an ordinary integer total is
+ * exact when it fits in 64 bits. The packed row and lookup table are separate
+ * from the bucket array. Packing preserves nonfinite bit patterns as well;
+ * the bucket arithmetic models finite weights.
  *
  * Inputs:
  *   in_bytes   : packed row from bf16_wind13_pack_row()
