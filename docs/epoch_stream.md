@@ -68,6 +68,10 @@ Here $r=P^{-1}W$ and $e$ is the group identity. Multiplication order matters if 
 
 For radix $B$, the additive group of residues modulo $B$ has $x_t=s_t-r_{t-1}\pmod B$. If $e\in A$, the number of future-distinct states is $B-|A|+1$. In decimal with resets at surfaces 0 and 5, surfaces 2,5,7 decode as 2,3,7. Delete the middle reset and the last value becomes 5. Retain it and its reset makes 7 available independently of the earlier 2. Changing which occurrences participate changes the required context.
 
+**What if the original predecessor was not read?** In the group scene, let $R=(G\setminus A)\cup\{e\}$ if $A$ is nonempty, and $R=G$ otherwise. Away from the initialized first byte, for a fixed current surface $s$ the set of possible source values is exactly $\{r^{-1}s:r\in R\}$. Every such residue is attained by a preceding frame, and the group law makes the displayed map injective. Conversely if the actual source $x$ is known, the required predecessor residue is $s x^{-1}$; if that lies outside $R$ the two readings cannot belong to an admitted adjacent occurrence. Otherwise the admissible predecessor surfaces are the reset set together with $e$ for identity residue (including $e$ if not in the reset set), or just the known nonidentity residue when that residue is not in $A$. The actual bijective framing assigns the corresponding byte labels.
+
+For the binary header the 241 residues give 241 distinct possible current values until the predecessor is read. This is distinct from the [four-lane terminal-state ambiguity](https://github.com/TheCosmicPattern/axioms/blob/main/relations/grammar_scripts_and_operator_dissolution.md): its lost predecessor lane gives 256 predecessor states, not the epoch format's particular reset ambiguity.
+
 ## Verify
 
 ```sh

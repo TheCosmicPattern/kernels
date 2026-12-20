@@ -11,7 +11,7 @@ The sum of `W[j] × X[j]` over one row, where
 - `W` is an array of **bfloat16 bit patterns** (`uint16_t`: 1 sign bit, 8 exponent bits, 7 mantissa bits), and
 - `X` is an array of `exact_f40_t`, a sign, a 16-bit exponent and a 40-bit significand, which `exact_f40_from_f32_bits()` builds from the bits of a `float`.
 
-The sum is formed exactly, in integers, and rounded **once**, to nearest-even, to a 40-bit significand. Because nothing is rounded before the end, the result does not depend on the order of the columns.
+The sum is formed exactly, in integers, and rounded **once**, to nearest-even, to a 40-bit significand. Because nothing is rounded before the end, the result does not depend on the order of the columns. But equal rounded results need not have equal exact sums; [selection among rows](argmax_prescreen.md#what-do-the-missing-rows-tell-us) must compare before rounding when the distinction matters. For example both 1 and 1+2⁻⁸⁰ round to the same F40 value.
 
 It is **not** a general `double`-precision dot product. One operand is bfloat16, and the header uses that: a 7-bit mantissa makes each product one lookup in a 128-entry table built by repeated addition.
 

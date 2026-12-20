@@ -48,6 +48,17 @@ The example uses independent integer offsets for the expected ties, checks the a
 
 In a compatible scene, call a class unbeaten if no strict comparison enters it. Every full winner must belong to an unbeaten class. Conversely **every nonempty collection of unbeaten classes** can be the entire set of full winners: give its classes one common highest score and assign all remaining classes strictly lower scores compatible with the acyclic comparisons. The true full winning label set consists of the entire labels in the chosen classes. This gives the exact family, not just the union of possible winners. If there are $d$ unbeaten classes, there are $2^d-1$ distinct full winning sets. For example reports $\{A,B\}\mapsto\{A\}$ and $\{B,C,D\}\mapsto\{C,D\}$ allow exactly $\{A\}$, $\{C,D\}$ and $\{A,C,D\}$. The tied labels C and D cannot be separately chosen. Any additional score relations (such as the two-variable dot products above) restrict these possibilities further; impose them in the actual comparison equations rather than assume arbitrary scores. The selection reports do not create an intrinsic order in unrelated labels.
 
+## When only score intervals are available
+
+Suppose every row score may vary independently anywhere in its closed interval $[\ell_i,u_i]$. For any nonempty proposed full winning set $W$, precisely the following values of the common winning score are admitted:
+
+$$\left(\bigcap_{i\in W}[\ell_i,u_i]\right)\cap
+  \bigcap_{j\notin W}(\ell_j,\infty).$$
+
+Necessity is the actual equality among winners and strict inequality for all other rows. Conversely pick any admitted common value $t$, give every winning row that score and give each remaining row its lower endpoint. This realizes exactly $W$. For instance three intervals $[0,2],[1,3],[2,4]$ allow all three labels to tie at 2, but the first alone cannot win: it cannot strictly exceed the third row's lower endpoint. Individual upper and lower comparisons determine exclusion, while the full intersection distinguishes the admitted tied sets.
+
+The screen's dot-product intervals are generally **not** independent: all rows share the same remaining input. The above family is therefore an outer possibility family until the common-input relations are imposed. Even two rows with intervals $[0,1]$ can be forced to tie when their actual linear forms coincide. This is why an interval admitting a winner is not a witness of a realizable winning input. Compare the [common-answer criterion](https://github.com/TheCosmicPattern/axioms/blob/main/axioms/residual_closure.md#when-does-a-common-answer-exist-without-a-common-description).
+
 ## Try it
 
 ```bash
