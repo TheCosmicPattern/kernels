@@ -112,6 +112,11 @@ The block and ranged variants likewise take a final format argument. The balance
 
 The same example program now runs both formats, including the legacy checks, 224 one-bit and 24,976 two-bit cases and all 1,848,224 protected-data three-bit cases in the balanced format: 1,827,840 flagged, 20,384 miscorrected, zero undetected. It tests refusal across the two intact formats, healing both blocks and range-assisted recovery. The proof establishes the optimum independent of test enumeration; the replay validates the code path. No throughput benchmark for the new format is claimed.
 
+
+## What recorded fault syndromes can calibrate
+
+The deterministic repair counts above concern fault patterns, not their probabilities. If the actual protected-data flips are independent Bernoulli events and the stored code is intact, any selected collection of linear parity bits has a known binary check matrix. Its full pre-repair syndrome distribution has the [exact identifiability law](https://github.com/TheCosmicPattern/Rubicon/blob/main/CHECKED.md#what-the-complete-syndrome-distribution-identifies-about-independent-faults): below half probability it determines the product of attenuations $1-2p_j$ at each distinct nonzero check column. Identical columns disclose the product rather than the individual rates; unbiased bits erase some characters, and signs of surviving characters disclose an additional quotient element. This can inform a calibration instrument's design, rather than mistaking the enumeration's equally weighted triples for observed failure rates. If the stored checks are themselves faulty, include their actual check columns and dependencies or use the joint model; the full decoder status (including nonlinear decisions) is not automatically this syndrome distribution. No change to the wire format or repair guarantee follows from the statistical model.
+
 ## Licence
 
 Apache-2.0, like the rest of this repository. The header carries its own licence line, so it can travel alone.
