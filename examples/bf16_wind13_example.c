@@ -38,11 +38,45 @@ static uint16_t weight(void) {
     return (uint16_t)((sign << 15) | (expo << 7) | mant);
 }
 
+/* For one fixed base, the descriptor runs from 0 to 8191. Check each
+ * wire bit directly so a matching error in pack and unpack cannot pass. */
+static int check_wire_format(void) {
+    enum { COUNT = 1u << 13 };
+    static uint16_t words[COUNT], decoded[COUNT];
+    static uint8_t frame[1 + COUNT * 13 / 8];
+
+    for (unsigned base = 0; base < 256; base += 32) {
+        for (unsigned d = 0; d < COUNT; ++d) {
+            unsigned sign = d >> 12, exponent = base + ((d >> 7) & 31u);
+            words[d] = (uint16_t)((sign << 15) | (exponent << 7) | (d & 127u));
+        }
+        size_t written = 0;
+        if (bf16_wind13_pack_row(words, COUNT, frame, sizeof frame, &written) != BF16_WIND13_OK ||
+            written != sizeof frame || frame[0] != base) return 0;
+
+        for (unsigned d = 0; d < COUNT; ++d) {
+            for (unsigned bit = 0; bit < 13; ++bit) {
+                size_t offset = (size_t)d * 13 + bit;
+                unsigned actual = (frame[1 + offset / 8] >> (offset % 8)) & 1u;
+                if (actual != ((d >> bit) & 1u)) return 0;
+            }
+        }
+        if (bf16_wind13_unpack_row(frame, written, COUNT, decoded) != BF16_WIND13_OK ||
+            memcmp(words, decoded, sizeof words) != 0) return 0;
+    }
+    return 1;
+}
+
 int main(void) {
     static uint16_t rows[ROWS][K], back[K];
     static uint8_t packed[ROWS * (1 + (13 * K + 7) / 8)];
     const size_t stride = bf16_wind13_row_bytes(K);
     int ok = 1;
+    if (!check_wire_format()) {
+        fputs("BF16 descriptor wire layout or reconstruction mismatch.\n", stderr);
+        return 1;
+    }
+    puts("All 65,536 BF16 bit patterns match the wire layout and decode exactly.");
     /* Offset 31 and zero mantissa already encode powers of two of either
        sign. Three descriptors need five bytes plus the base. */
     {

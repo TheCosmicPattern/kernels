@@ -2,7 +2,7 @@
 
 One C99 file. It includes `<stddef.h>` and `<stdint.h>` and nothing else, and calls nothing from libc.
 
-Use this representation when rows fit a narrow exponent window and direct access matters. The example exercises reconstruction, refused rows, buffer limits and the accumulator.
+Use this representation for equal-length rows that all fit the exponent window when you need direct access. The example checks all 65,536 BF16 bit patterns in eight windows. It compares each packed bit with the specified layout before decoding, so a packer and decoder that agree on the wrong layout fail. Separate cases exercise refused rows, buffer limits and the accumulator.
 
 ## What it does
 
@@ -27,6 +27,7 @@ cc -std=c99 -O2 -Wall -Wextra -Werror -Iinclude -o bf16_wind13_example examples/
 [`examples/bf16_wind13_example.c`](../examples/bf16_wind13_example.c) needs no model file. It prints:
 
 ```text
+All 65,536 BF16 bit patterns match the wire layout and decode exactly.
 row sizes from 0 through 4095 agree; unrepresentable size refused: yes
 row of 576 weights: 1152 bytes raw, 937 bytes packed (13.0139 bits per weight)
 row 2 read at byte offset 1874 without reading rows 0 and 1: every bit identical
