@@ -21,6 +21,8 @@ With `m` the column mean of `W`, shared structure can make the final norm small.
 
 **Where it comes from.** The same cascade was measured in the author's research code, with float32 bounds and a fixed slack of `1e-5`. That slack is not a certificate: the last part of the run below builds scores near `2e3`, where float32 rounding is ten times the slack, and the research rule drops the winning row in 14 of 40 inputs. This header keeps it in all 40.
 
+The guarantee applies to the matrix supplied to the screen. For example, two rows initially score $1+1/128$ and $1$. After [in-place BF16 encoding](bf16_secded_inplace.md), their exact scores can be $1$ and $1+3/128$. A column multiplied by zero in the dot product supplied the second row's new low bits during encoding. The BF16 example runs both matrices through the unrounded comparison. Prepare the screen after the final encoding of its weights.
+
 ## What do the missing rows tell us?
 
 All four scores below round to 1 even in binary64. Which rows win if you can see only the winners of smaller selections? Keep **every tied label** in each report.

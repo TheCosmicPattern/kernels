@@ -32,6 +32,7 @@ encoding changed 444 of 576 weights; mean relative change 0.695%, largest 2.344%
   ok      the largest change to a weight is more than one part in 128 and at most three
   ok      the last 10 weights of a 586-weight row, past the final pair of blocks, are not touched
   ok      every BF16 word admits all four low-bit settings in either format, including zero and infinity
+  ok      encoding reverses the exact winning row at both zero and one
   ok      an undamaged encoded row reports every block clean and is not modified
 single-bit faults in bits 15..2 of one block: 224 of 224 repaired exactly
   ok      every one of the 224 single-bit faults is located and repaired bit for bit

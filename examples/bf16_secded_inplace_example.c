@@ -16,6 +16,7 @@
 #include <string.h>
 
 #include "bf16_secded_inplace.h"
+#include "tier_gemv.h"
 
 enum { K = 576, TAIL = 10 };
 
@@ -146,6 +147,24 @@ int main(void) {
                 "the last 10 weights of a 586-weight row, past the final pair of blocks, are not touched");
     all &= line(encoding_boundaries(BF16_ECC_RECT_LEGACY) && encoding_boundaries(BF16_ECC_RECT_BALANCED),
                 "every BF16 word admits all four low-bit settings in either format, including zero and infinity");
+    /* Only column zero contributes to these scores. Column 16 still
+     * contributes to the stored low bits of column zero in its own row. */
+    const uint32_t input[32] = {0x3F800000u};
+    const uint16_t bases[] = {0, 0x3F80u};
+    int reversed = 0;
+    for (size_t i = 0; i < 2; ++i) {
+        uint16_t matrix[64] = {0};
+        matrix[0] = (uint16_t)(bases[i] + 1);
+        matrix[32] = bases[i];
+        matrix[32 + 16] = 0x000Cu;
+        size_t before, after;
+        if (tier_gemv_best_row_bits(matrix, 2, 32, input, NULL, 2, &before) != TG_OK) return 1;
+        bf16_ecc_encode_row(matrix, 32);
+        bf16_ecc_encode_row(matrix + 32, 32);
+        if (tier_gemv_best_row_bits(matrix, 2, 32, input, NULL, 2, &after) != TG_OK) return 1;
+        reversed += before == 0 && after == 1;
+    }
+    all &= line(reversed == 2, "encoding reverses the exact winning row at both zero and one");
 
     bf16_ecc_stats_t st;
     memcpy(work, row, sizeof work);
