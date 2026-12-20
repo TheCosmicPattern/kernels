@@ -58,6 +58,10 @@ static int check_close_scores(void) {
     double mu[3], norm[2], rownorm[2], work[3], partial[2], left[2];
     size_t order[3], n, pick;
     apre_table_t table;
+#if SIZE_MAX > UINT32_MAX
+    if (apre_prepare(&table, w, (size_t)UINT32_MAX + 2, 3, mu, norm, rownorm) != APRE_ERR_ARG)
+        return 0;
+#endif
     if (apre_prepare(&table, w, 2, 3, mu, norm, rownorm) != APRE_OK) return 0;
     for (int sign = -1; sign <= 1; ++sign) {
         float x[] = {1, sign * 0x1p-80f, 0};
@@ -78,6 +82,103 @@ static int check_close_scores(void) {
     return tier_gemv_best_row_bits(wide, 2, WIDTH, input, rev, 2, &pick) == TG_OK && pick == 1;
 }
 
+/* Scores are 1 + (2^-80 * offset), with offsets 0,i,j,i+j. Check the
+ * winning labels, their indices in this ordering, and every retained tie. */
+static int check_selection(const unsigned *labels, size_t n, const unsigned *cols,
+                           int i, int j, unsigned *winners) {
+    const int offset[] = {0, i, j, i+j};
+    const float input[] = {1, i * 0x1p-80f, j * 0x1p-80f};
+    uint16_t w[12];
+    float x[3];
+    uint32_t bits[3], kept[4];
+    double mu[3], norm[4], rownorm[4], work[3], partial[4], left[4];
+    size_t order[3], count, pick, first = 0;
+    tg_i640_t scores[4];
+    apre_table_t table;
+    for (size_t c = 0; c < 3; ++c) {
+        x[c] = input[cols[c]];
+        bits[c] = f32_bits(x[c]);
+    }
+    for (size_t r = 0; r < n; ++r) {
+        unsigned label = labels[r];
+        for (size_t c = 0; c < 3; ++c) {
+            unsigned col = cols[c];
+            w[3*r+c] = (!col || (label & (1u << (col-1)))) ? 0x3f80u : 0u;
+        }
+        if (offset[label] > offset[labels[first]]) first = r;
+        if (tier_gemv_exact_row_bits(w + 3*r, bits, 3, scores + r) != TG_OK ||
+            tg_i640_to_f64_bits(scores + r) != (UINT64_C(1023) << 52)) return 0;
+    }
+    if (apre_prepare(&table, w, n, 3, mu, norm, rownorm) != APRE_OK ||
+        apre_screen(&table, x, 1, 2, work, order, partial, left, kept, &count, NULL) != APRE_OK ||
+        !count || count > n) return 0;
+    unsigned present = 0;
+    for (size_t k = 0; k < count; ++k) {
+        if (kept[k] >= n || (present & (1u << kept[k]))) return 0;
+        present |= 1u << kept[k];
+    }
+    if (tier_gemv_best_row_bits(w, n, 3, bits, kept, count, &pick) != TG_OK ||
+        pick != first) return 0;
+    *winners = 0;
+    for (size_t r = 0; r < n; ++r) {
+        int expected = offset[labels[r]] == offset[labels[first]];
+        int actual = tg_i640_cmp(scores+r, scores+pick) == 0;
+        if (actual != expected || (actual && !(present & (1u << r)))) return 0;
+        if (actual) *winners |= 1u << labels[r];
+    }
+    return 1;
+}
+
+static int check_omissions(void) {
+    static const unsigned cols[6][3] = {
+        {0,1,2}, {0,2,1}, {1,0,2}, {1,2,0}, {2,0,1}, {2,1,0}
+    };
+    unsigned cases = 0, equal_cases = 0, seen[4][4][16][16] = {0};
+    unsigned full[4][4][16][16] = {0}, ambiguous[4][4] = {0};
+    for (int i = -2; i <= 2; ++i) for (int j = -2; j <= 2; ++j) {
+        unsigned result[16] = {0};
+        int small = i >= -1 && i <= 1 && j >= -1 && j <= 1;
+        /* All 4 + 12 + 24 + 24 ordered selections without replacement. */
+        for (unsigned n = 1; n <= 4; ++n) for (unsigned word = 0; word < (1u << (2*n)); ++word) {
+            unsigned labels[4], mask = 0, r = 0;
+            for (; r < n; ++r) {
+                labels[r] = (word >> (2*r)) & 3u;
+                if (mask & (1u << labels[r])) break;
+                mask |= 1u << labels[r];
+            }
+            if (r < n) continue;
+            for (unsigned c = 0; c < 6; ++c) {
+                unsigned won;
+                if (!check_selection(labels, n, cols[c], i, j, &won) ||
+                    (result[mask] && result[mask] != won)) {
+                    printf("  failed i=%d j=%d n=%u word=%u columns=%u\n", i,j,n,word,c);
+                    return 0;
+                }
+                result[mask] = won;
+                cases++;
+                equal_cases += small;
+            }
+        }
+        unsigned omit[4] = {result[14], result[13], result[11], result[7]};
+        if (j == -2 && (i == -1 || i == 1) &&
+            (omit[0] != 2 || omit[1] != 1 || result[15] != (i > 0 ? 2u : 1u))) return 0;
+        for (unsigned a = 0; a < 4; ++a) for (unsigned b = a+1; b < 4; ++b) {
+            unsigned x = omit[a], y = omit[b];
+            if (small && seen[a][b][x][y]++) return 0;
+            unsigned previous = full[a][b][x][y];
+            if (previous && previous != result[15]) ambiguous[a][b] = 1;
+            full[a][b][x][y] = result[15];
+            for (unsigned c = b+1; c < 4; ++c) {
+                unsigned z = omit[c];
+                if (((x & y) | (y & z) | (x & z)) != result[15]) return 0;
+            }
+        }
+    }
+    for (unsigned a = 0; a < 4; ++a) for (unsigned b = a+1; b < 4; ++b)
+        if (ambiguous[a][b] != ((a ^ b) != 3u)) return 0;
+    return cases == 9600 && equal_cases == 3456;
+}
+
 static void make_matrix(double common_scale, double own_scale) {
     double shared[D];
     for (int j = 0; j < D; ++j) shared[j] = unit() * common_scale;
@@ -90,6 +191,7 @@ int main(void) {
     apre_table_t T;
     float x[D];
     all &= line(check_close_scores(), "signed gaps of 2^-80, exact ties and the deciding column 1537");
+    all &= line(check_omissions(), "9600 selections and orders: every exact winner survives, including ties");
 
     /* ---- the prescreen against the exact argmax over every row --------------- */
     make_matrix(0.05, 0.02);

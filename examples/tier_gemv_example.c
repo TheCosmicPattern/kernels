@@ -11,11 +11,12 @@
  *      detects overlap and resolves row 1 cleanly.
  *   2. Structured 256 x 256 matrices: 100 random queries where coarse tiers
  *      certify top-1 early, matching exact exhaustive 640-bit row dots 100/100
- *      and skipping >40% of active exponent tiers and multiplications.
+ *      and skipping >50% of multiplications.
  *   3. Exact cancellation + subnormals (bfloat16 2^-133 and f32 2^-149) across
  *      wide octave separation, matching IEEE-754 f64 bits.
  *   4. Exact ties (all tied rows retained, lowest index selected cleanly).
  *   5. Non-finite weight or input rejection (TG_ERR_NONFINITE).
+ *   6. Split rows, exact cancellation, count limits and zero products.
  */
 #include <stdio.h>
 #include <string.h>
@@ -153,7 +154,7 @@ int main(void) {
         };
         exact_f40_t ef = exact_dot_bf16_f40(Wc, Xf40, 3u, &ES, NULL);
         uint64_t ef_bits = exact_f40_to_f64_bits(ef);
-        all &= line(f64_bits == ef_bits, "catastrophic cancellation + subnormal 2^-133 matches exact_dot_f40_to_f64_bits bit-for-bit");
+        all &= line(f64_bits == ef_bits, "catastrophic cancellation + subnormal 2^-133 matches exact_f40_to_f64_bits bit-for-bit");
         (void)got_d;
     }
 
@@ -177,6 +178,64 @@ int main(void) {
         all &= line(tier_gemv_argmax_bits(Winf, 1u, 2u, xok, 1u, sx, ex, acc, rcnt, rtmax, pruned, &st) == TG_ERR_NONFINITE &&
                     tier_gemv_argmax_bits(Wok, 1u, 2u, xnan, 1u, sx, ex, acc, rcnt, rtmax, pruned, &st) == TG_ERR_NONFINITE,
                     "bfloat16 Inf and float32 NaN refused cleanly with TG_ERR_NONFINITE");
+    }
+
+    /* ---- 6. Independent chunks, cancellation and the count boundary ---- */
+    {
+        static uint16_t w[8192];
+        static uint32_t x[8192];
+        w[0] = 0x7f7fu; w[1536] = 1u; w[8191] = 0xff7fu;
+        x[0] = x[8191] = 0x7f7fffffu; x[1536] = 1u;
+        tg_dot_t parts[3] = {0};
+        int ok = tg_dot_append_bits(&parts[0], w, x, 1536) == TG_OK &&
+                 tg_dot_append_bits(&parts[1], w+1536, x+1536, 6655) == TG_OK &&
+                 tg_dot_append_bits(&parts[2], w+8191, x+8191, 1) == TG_OK;
+        for (unsigned a = 0; a < 3; ++a) {
+            for (unsigned b = 0; b < 3; ++b) {
+                if (a == b) continue;
+                tg_dot_t total = parts[a];
+                ok &= tg_dot_merge(&total, &parts[b]) == TG_OK;
+                ok &= tg_dot_merge(&total, &parts[3-a-b]) == TG_OK;
+                ok &= total.count == 8192 && tg_i640_cmp(&total.sum, &parts[1].sum) == 0;
+                ok &= tg_i640_to_f64_bits(&total.sum) == (UINT64_C(741) << 52);
+            }
+        }
+        all &= line(ok, "8192 columns, all six merges of three chunks retain 2^-282 after cancellation");
+        static int32_t wide_sx[8192];
+        static uint16_t wide_ex[8192];
+        tg_stats_t stats;
+        int tier_ok = tier_gemv_argmax_bits(w, 1, 8192, x, 1, wide_sx, wide_ex, acc,
+                                            rcnt, rtmax, pruned, &stats) == TG_OK &&
+                      stats.muls_performed == 3 && stats.tiers_evaluated == 2 &&
+                      tg_i640_to_f64_bits(&acc[0]) == (UINT64_C(741) << 52);
+        all &= line(tier_ok, "the same sum across a zero at the wide-accumulator boundary");
+
+        tg_dot_t total = {0}, power = {0};
+        ok = tg_dot_append_bits(&power, w, x, 1) == TG_OK;
+        for (unsigned i = 0; i < 64; ++i) {
+            ok &= tg_dot_merge(&total, &power) == TG_OK;
+            if (i != 63) ok &= tg_dot_merge(&power, &power) == TG_OK;
+        }
+        tg_dot_t before = total;
+        /* (2^64 - 1) * 255 * (2^24 - 1) * 2^506, in low-to-high limbs. */
+        const tg_i640_t expected = {{0,0,0,0,0,0,0, UINT64_C(0xfc00000000000000),
+                                     UINT64_C(0x03fffffffc040003), UINT64_C(0x03fbfffc)}};
+        ok &= total.count == UINT64_MAX && tg_i640_cmp(&total.sum, &expected) == 0;
+        tg_dot_t empty = {0}, zero = {0};
+        ok &= tg_dot_append_bits(&zero, w+1, x+1, 1) == TG_OK;
+        ok &= zero.count == 1 && tg_i640_cmp(&zero.sum, &empty.sum) == 0;
+        ok &= tg_dot_merge(&total, &empty) == TG_OK;
+        ok &= tg_dot_merge(&total, &zero) == TG_ERR_COUNT;
+        ok &= tg_dot_merge(&total, &parts[2]) == TG_ERR_COUNT;
+        ok &= tg_dot_append_bits(&total, w, x, 1) == TG_ERR_COUNT;
+        ok &= total.count == before.count && tg_i640_cmp(&before.sum, &total.sum) == 0;
+        uint32_t invalid[2] = {0x3f800000u, 0x7fc00000u};
+        before = power;
+        ok &= tg_dot_append_bits(&power, w, invalid, 2) == TG_ERR_NONFINITE;
+        ok &= power.count == before.count && tg_i640_cmp(&before.sum, &power.sum) == 0;
+        ok &= tg_dot_append_bits(&power, NULL, NULL, 0) == TG_OK;
+        printf("  exact dot state: %zu bytes including count\n", sizeof(tg_dot_t));
+        all &= line(ok, "UINT64_MAX terms: empty fits, one zero does not, errors leave state intact");
     }
 
     printf("%s  all tier_gemv checks hold.\n", all ? "PASS" : "FAIL");

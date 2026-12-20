@@ -9,8 +9,8 @@
  *     x = sx * 2^(E_x - 150),   |sx| <  2^24,  E_x in [1..254]
  *   Each product sw * sx sits at exact exponent tier t = E_w + E_x in [2..508].
  *   Rows are accumulated across descending tiers in a fixed-width 640-bit
- *   signed two's-complement integer accumulator (exact for every finite BF16 x F32
- *   sum up to 2^20 columns, with zero floating-point operations and zero overflow).
+ *   signed two's-complement integer accumulator. A full dot or merged sequence
+ *   admits up to UINT64_MAX terms. An early winner need not have a full dot.
  *
  * Why it stops early without losing accuracy:
  *   After summing all tiers >= t_cur, every remaining unsummed non-zero cell
@@ -44,7 +44,8 @@ extern "C" {
 typedef enum {
     TG_OK            = 0,
     TG_ERR_ARG       = 1,
-    TG_ERR_NONFINITE = 2  /* bfloat16 or float32 Inf / NaN encountered */
+    TG_ERR_NONFINITE = 2, /* bfloat16 or float32 Inf / NaN encountered */
+    TG_ERR_COUNT     = 3  /* dot length exceeds UINT64_MAX */
 } tg_status_t;
 
 /* Exact 640-bit two's-complement signed integer (unit weight = 2^-282). */
@@ -277,7 +278,11 @@ static inline tg_status_t tier_gemv_exact_row_bits(
     size_t d,
     tg_i640_t *out_acc
 ) {
-    if (!W_row || !x_bits || !out_acc || d == 0u) return TG_ERR_ARG;
+    if (!W_row || !x_bits || !out_acc || d == 0u || d > SIZE_MAX / sizeof(*x_bits))
+        return TG_ERR_ARG;
+#if SIZE_MAX > UINT64_MAX
+    if (d > UINT64_MAX) return TG_ERR_COUNT;
+#endif
     tg_i640_zero(out_acc);
     for (size_t j = 0u; j < d; ++j) {
         int32_t sw = 0, sx = 0;
@@ -289,6 +294,45 @@ static inline tg_status_t tier_gemv_exact_row_bits(
         tg_i640_add_shifted(out_acc, (int64_t)sw * (int64_t)sx, t - 2u);
     }
     return TG_OK;
+}
+
+/* Start with tg_dot_t dot = {0}. Only append complete finite BF16 x F32
+ * products, never a pruned argmax interval or a rounded tile. In units
+ * of 2^-282 each product has magnitude < 2^538. With a uint64_t count
+ * the exact sum has magnitude < 2^602, safely inside signed 640 bits. */
+typedef struct {
+    tg_i640_t sum;
+    uint64_t count;
+} tg_dot_t;
+
+/* Addition modulo 2^640 is exact here by the bound above. Self-merge
+ * doubles the sequence. A failed call leaves the destination unchanged. */
+static inline tg_status_t tg_dot_merge(tg_dot_t *dst, const tg_dot_t *src) {
+    if (!dst || !src) return TG_ERR_ARG;
+    if (src->count > UINT64_MAX - dst->count) return TG_ERR_COUNT;
+    uint64_t carry = 0;
+    for (unsigned i = 0; i < 10; ++i) {
+        uint64_t a = dst->sum.limbs[i], b = src->sum.limbs[i];
+        uint64_t s = a + b, z = s + carry;
+        carry = (s < a) | (z < s);
+        dst->sum.limbs[i] = z;
+    }
+    dst->count += src->count;
+    return TG_OK;
+}
+
+/* Append one chunk. No array is read for an empty chunk. */
+static inline tg_status_t tg_dot_append_bits(
+    tg_dot_t *dst, const uint16_t *weights, const uint32_t *inputs, size_t n
+) {
+    if (!dst) return TG_ERR_ARG;
+    if (n == 0) return TG_OK;
+    if (n > UINT64_MAX - dst->count) return TG_ERR_COUNT;
+    tg_dot_t chunk;
+    tg_status_t rc = tier_gemv_exact_row_bits(weights, inputs, n, &chunk.sum);
+    if (rc != TG_OK) return rc;
+    chunk.count = (uint64_t)n;
+    return tg_dot_merge(dst, &chunk);
 }
 
 /* Caller-owned workspaces required for tier_gemv_argmax_bits():
@@ -308,9 +352,14 @@ static inline tg_status_t tier_gemv_argmax_bits(
     uint8_t *pruned,
     tg_stats_t *stats_out
 ) {
-    if (!W || !x_bits || !sx || !ex || !acc || !rem_cnt || !rem_tmax || !pruned || V == 0u || d == 0u) {
+    if (!W || !x_bits || !sx || !ex || !acc || !rem_cnt || !rem_tmax || !pruned ||
+        !V || !d || V > SIZE_MAX / sizeof(*acc) || V > SIZE_MAX / sizeof(*W) / d ||
+        d > SIZE_MAX / sizeof(*x_bits)) {
         return TG_ERR_ARG;
     }
+#if SIZE_MAX > UINT64_MAX
+    if (V > UINT64_MAX / d) return TG_ERR_COUNT;
+#endif
 
     for (size_t j = 0u; j < d; ++j) {
         int32_t sxi = 0;
@@ -323,7 +372,7 @@ static inline tg_status_t tier_gemv_argmax_bits(
     uint64_t global_tiers[8] = { 0ULL };
     uint64_t muls_full = 0ULL;
 
-    /* Pass 0: exponent-only scan (zero multiplications sw * sx). Validates W finite,
+    /* Pass 0: exponents and zeros (zero multiplications sw * sx). Validates W finite,
      * builds active tier bitmask [2..508], and counts remaining cells per row. */
     for (size_t r = 0u; r < V; ++r) {
         tg_i640_zero(&acc[r]);
@@ -382,6 +431,13 @@ static inline tg_status_t tier_gemv_argmax_bits(
             size_t new_cnt = 0u;
             unsigned new_tmax = 0u;
             for (size_t j = 0u; j < d; ++j) {
+                /* Carry into the wide sum even when the next column is
+                 * zero or belongs to another tier. Each subtotal has
+                 * magnitude < 4096 * 2^32, independently of row length. */
+                if (j && (j & 4095u) == 0u) {
+                    tg_i640_add_shifted(&acc[r], tier_sum, (unsigned)t - 2u);
+                    tier_sum = 0;
+                }
                 uint16_t w = row[j];
                 if ((w & 0x7FFFu) == 0u || sx[j] == 0) continue;
                 unsigned ew_raw = (w >> 7) & 0xFFu;

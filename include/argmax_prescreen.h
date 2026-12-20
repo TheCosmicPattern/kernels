@@ -1,6 +1,6 @@
 /*
  * argmax_prescreen.h -- which rows of a bfloat16 matrix W can still be the
- * argmax of W x, after reading only part of x: a mean-centred Cauchy-Schwarz
+ * argmax of W x, after reading only part of each row: a mean-centred Cauchy-Schwarz
  * prescreen in two stages, then an interval for each row left, every bound
  * rigorous (C99).
  *
@@ -21,8 +21,8 @@
  * What makes it rigorous. Every quantity is computed in double precision, and
  * every bound carries the rounding error of the steps that produced it:
  * products of a bfloat16 (8 significant bits) and a float32 (24) are exact in a
- * double; each sum of n terms is within gamma = (n + 8) u of its exact value
- * times the sum of the terms' magnitudes (u = 2^-53), and those magnitudes are
+ * double. For g = (n + 8) u / (1 - (n + 8) u), the absolute summation
+ * error is bounded by g times the sum of magnitudes (u = 2^-53). These are
  * bounded by norms; the square root is computed by Newton's method and rounded
  * up. So the true argmax is never dropped: its true score is at least the lower
  * bound used to prune, and its computed upper bound is at least its true score.
@@ -33,7 +33,8 @@
  * fixed slack of 1e-5. That is not a certificate; this is.
  *
  * Limits. Inputs must be finite: a bfloat16 or float32 infinity or NaN is
- * refused. d must be below 2^20. It uses double-precision arithmetic, unlike
+ * refused. d must be below 2^20 and row indices must fit uint32_t.
+ * It uses double-precision arithmetic, unlike
  * the other headers here; it calls nothing from libc or libm.
  *
  * Dependencies: <stddef.h>, <stdint.h> only.
@@ -102,7 +103,8 @@ static inline double apre_gamma(size_t n) {               /* (n + 8) u / (1 - (n
 /* Once per matrix: column means, centred and plain row norms. */
 static inline apre_status_t apre_prepare(apre_table_t *T, const uint16_t *W, size_t V, size_t d,
                                          double *mean, double *cnorm2, double *wnorm) {
-    if (!T || !W || !mean || !cnorm2 || !wnorm || V == 0u || d == 0u || d >= (1u << 20))
+    if (!T || !W || !mean || !cnorm2 || !wnorm || V == 0u || d == 0u ||
+        d >= (1u << 20) || V - 1u > UINT32_MAX || V > SIZE_MAX / sizeof(*W) / d)
         return APRE_ERR_ARG;
     for (size_t j = 0u; j < d; ++j) mean[j] = 0.0;
     for (size_t v = 0u; v < V; ++v) {

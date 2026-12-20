@@ -7,10 +7,10 @@ objection does not have to arrive as a pull request: see
 
 ## What is claimed, so you know what to attack
 
-Each header's behaviour is stated on its page under `docs/`, and every
-behaviour stated there is a line printed by a program in `examples/` that exits
-non-zero if the line stops holding. `make verify` runs a second set of checks
-in `src/bf16wind.c`. Those are the claims a run on your machine can break:
+Each page under `docs/` states the assumptions behind its claims. The examples
+below fail on specific counterexamples. `make verify` runs additional checks
+in `src/bf16wind.c`. A new case is especially useful when the previous examples
+still pass. Here is where to try it.
 
 | claim | where it is printed | run |
 | :--- | :--- | :--- |
@@ -18,11 +18,11 @@ in `src/bf16wind.c`. Those are the claims a run on your machine can break:
 | every row of a checkpoint measured, packed and read back: on `SmolLM2-135M-Instruct` 204,672 rows, widest span 28, 13.0122 bits per weight, 0 bit errors | `src/bf16wind.c` (`inspect`) | `./bf16wind inspect model.safetensors` |
 | the winding's size beside `zlib -9` and `lzma` on the same tensors | `tools/compare_compressors.py` | `python3 tools/compare_compressors.py model.safetensors` |
 | the same exact dot product in every column order where float32 gives 0, 1 or 2 for an exact 2, `2^-41` recovered under cancellation, a long or non-finite row refused | `examples/exact_dot_example.c`, `src/bf16wind.c` | both |
-| the exact argmax among the rows the prescreen keeps, in 300 of 300 inputs; the research version's float rule dropping the winner where this one does not | `examples/argmax_prescreen_example.c` | `make examples` |
+| [Four scores round to one](docs/argmax_prescreen.md#what-do-the-missing-rows-tell-us). Try changing which rows meet. The 9,600 comparisons require every exact winner, including ties. The larger example compares 300 inputs and tests a failing float rule. | `examples/argmax_prescreen_example.c` | `make examples` |
 | 47.29% of output products skipped on the model, one survivor per input checked against unrounded scores on every row | `tools/measure_argmax.c` | `./measure_argmax model.safetensors hidden.f32` |
-| near-tie failing twin resolved after descending ambiguous interval, 100/100 random `256 × 256` queries matching exhaustive 640-bit dots while skipping >50% of multiplies | `examples/tier_gemv_example.c` | `make examples` |
+| 100/100 structured queries agree with exhaustive dots while skipping >50% of products. [Split a dot](docs/tier_gemv.md#split-a-dot-product-across-workers) and try changing where a zero lands at the count limit. | `examples/tier_gemv_example.c` | `make examples` |
 | checkpoint output-projection tier and multiplication skip counts under exact integer interval pruning | `tools/measure_tier_gemv.c` | `./measure_tier_gemv model.safetensors hidden.f32` |
-| all `224` single-bit faults in a block repaired, all `24,976` two-bit faults flagged, and `31,136` of the `1,848,224` three-bit faults "repaired" wrongly (`12,544` more refused by the rectangle bit) | `examples/bf16_secded_inplace_example.c` | `make examples` |
+| Each layout repairs all 224 singles and flags 24,976 doubles in the protected block. Of 1,848,224 triples, 31,136 lead to wrong repairs in the default layout and 20,384 in the balanced layout. | `examples/bf16_secded_inplace_example.c` | `make examples` |
 | shard composition at each split, the open suffix in both input orders and 232 zero runs. Retain the 14 misses in the width-7 stack and the 100 hits with width 31 above | `examples/mersenne_tess_example.c`, `src/bf16wind.c` | both |
 | the stream framing one byte for one, damage staying within two decoded bytes and not detected | `examples/epoch_stream_example.c` | `make examples` |
 

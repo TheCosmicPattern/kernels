@@ -1,8 +1,8 @@
-# `argmax_prescreen.h` — the largest row of `W x` from about half the products, with nothing left to chance
+# Which rows can still win?
 
 One C99 file with `<stddef.h>` and `<stdint.h>` only. It calls nothing from libc or libm. Unlike the other headers here it uses double-precision arithmetic, and it carries the rounding error of every step into its bounds.
 
-Everything this page says about the header's behaviour is a line printed by [`examples/argmax_prescreen_example.c`](../examples/argmax_prescreen_example.c), which `make examples` builds and runs and which exits non-zero if any line stops holding; the model figures are printed by [`tools/measure_argmax.c`](../tools/measure_argmax.c).
+[The example](../examples/argmax_prescreen_example.c) checks the screen and exact comparison on synthetic data. [The model measurement](../tools/measure_argmax.c) counts the products saved on a particular set of inputs.
 
 ## What it does
 
@@ -17,9 +17,32 @@ With `m` the column mean of `W`, shared structure can make the final norm small.
 
 **When is the winner known?** With one survivor, every other row has already been excluded. With several, compare the unrounded sums in [`tier_gemv.h`](tier_gemv.md). Consider rows (1,0,0) and (1,1,0) against (1,2⁻⁸⁰,0). Row 1 wins. Returning a 40-bit significand for each dot turns both scores into 1. Widening those rounded values to double still selects row 0 under a lowest-index tie rule. Even a comparison against every row missed this error because both scans rounded. The example checks the known winner directly, reverses the order, changes the sign and includes a genuine tie.
 
-**Why the bounds are rigorous.** A product of a bfloat16 weight (8 significant bits) and a float32 input (24) is exact in a double. Each sum of `n` terms is within `(n + 8)·2⁻⁵³` of its exact value times the sum of the terms' sizes, and those sizes are bounded by the row and input norms, which are computed and rounded up. The square root is Newton's method, whose every step after the first is at or above the true root, rounded up once more. Every bound carries these terms, so the true argmax is never dropped.
+**How much rounding is allowed?** A finite BF16 × binary32 product is exact in binary64. For $n$ terms the code budgets absolute summation error using $g=(n+8)u/(1-(n+8)u)$ times the sum of their magnitudes, with $u=2^{-53}$. It bounds this sum by norms, inflates the squared norms and adds a relative $2^{-48}$ margin after six Newton steps for the square root. Use ordinary round-to-nearest arithmetic with subnormals enabled. The preparation step requires fewer than $2^{20}$ columns and row indices representable in `uint32_t`.
 
 **Where it comes from.** The same cascade was measured in the author's research code, with float32 bounds and a fixed slack of `1e-5`. That slack is not a certificate: the last part of the run below builds scores near `2e3`, where float32 rounding is ten times the slack, and the research rule drops the winning row in 14 of 40 inputs. This header keeps it in all 40.
+
+## What do the missing rows tell us?
+
+All four scores below round to 1 even in binary64. Which rows win if you can see only the winners of smaller selections? Keep **every tied label** in each report.
+
+| Row | Weights | Exact score minus 1, in units of $2^{-80}$ |
+|---|---|---|
+| A | 1,0,0 | 0 |
+| B | 1,1,0 | $i$ |
+| C | 1,0,1 | $j$ |
+| D | 1,1,1 | $i+j$ |
+
+The input is $(1,i\,2^{-80},j\,2^{-80})$. With all rows available each positive coordinate selects its 1, each negative coordinate selects its 0 and each zero permits both. The winning labels therefore express all nine sign patterns.
+
+**Omit A, then omit B.** Suppose the winners are B alone and A alone. For $(i,j)=(1,-2)$ the full winner is B. For $(-1,-2)$ it is A. Both reports agree even though the direction of the first difference reverses. At $(0,-2)$ the same reports hide a tie.
+
+What disallows that reversal in [the original question](https://github.com/TheCosmicPattern/kernels/issues/1)? There $i,j$ range over $-1,0,1$. A sole winner, when absent, leaves its **two** neighbours tied. This makes any two distinct single omissions sufficient. If the reports overlap, their union recovers the winners. If disjoint, two singletons are the endpoints of a winning edge. A singleton opposite a report of two identifies the sole winner. These cases exhaust the possibilities since the four rows form a square of independent choices. With unequal gaps opposite omissions still suffice. A missing sole winner can only leave a neighbour in its place, and opposite vertices cannot constitute a winning edge. Adjacent omissions can fail as above.
+
+**Three different single omissions suffice for arbitrary fixed scores.** Every true winner wins at least twice. Every other label can win at most once, when the sole winner is absent. This holds in any radix and for any finite number of rows admitting those omissions.
+
+More generally, for at least two rows and arbitrary fixed scores, exact recovery for every score assignment requires and suffices that every two labels occur together somewhere. Keep the labels that win everywhere they participate. Each lesser score loses wherever it meets any full winner. Conversely, two labels that never meet could hold the top two ranks in either order with identical reports. The selections can have any sizes. If the scores themselves change between selections, that argument needs a common ranking or other evidence connecting them.
+
+The example uses independent integer offsets for the expected ties, checks the actual survivor list and verifies the index in the presented order. There are 64 nonempty ordered selections, six simultaneous column orders and 25 choices with $-2\le i,j\le2$. The original nine settings occupy 3,456 of those 9,600 cases. A single returned index would erase the distinction between winning alone and sharing a maximum.
 
 ## Try it
 
@@ -37,6 +60,7 @@ The example needs no model file. Its output includes
 
 ```text
   ok      signed gaps of 2^-80, exact ties and the deciding column 1537
+  ok      9600 selections and orders: every exact winner survives, including ties
   ok      a 4096 x 256 matrix prepared
 300 inputs: the rows kept and settled exactly give the exact argmax over all 4096 rows 300 times
   rows kept on average: 140 after stage 1, 2 after stage 2, 1 after stage 3 (at most 1), sole survivors need no extra dot; products of a weight and an input: 45.00% of the full product
@@ -100,7 +124,7 @@ Each row is a line of the run above.
 | **Zeros in the input** | Handled like any value; the answer is still the exact argmax. | Nothing. |
 | **Infinities and NaN** | A float32 one in the input, or a bfloat16 one in the matrix, is refused with `APRE_ERR_NONFINITE`. | Screen non-finite values out first. |
 | **How much it saves** | Depends on the matrix and the inputs: 55% on the example's embedding-shaped matrix, 47% on `SmolLM2-135M-Instruct` with the inputs above. A matrix whose rows share no common part gains little. | Measure on your own model with `tools/measure_argmax.c`. |
-| **Memory** | The caller supplies `d + 2V` doubles once, and `2d + 2V` scratch values per input. | Allocate once and reuse. |
+| **Memory** | Prepare with `d + 2V` doubles. Each screen needs `d + 2V` doubles, `d` column indices and `V` candidate indices. | Reuse this storage. The raw input bits above use another `d` words. |
 
 ## Licence
 
