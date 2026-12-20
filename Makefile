@@ -1,5 +1,6 @@
 CC      ?= cc
 CFLAGS  ?= -std=c99 -O3 -Wall -Wextra -Werror
+PYTHON  ?= python3
 INCLUDE := -Iinclude
 TOOLS   := measure_argmax measure_tier_gemv measure_safetensors_locate
 
@@ -36,7 +37,7 @@ $(TOOLS): %: tools/%.c src/tensor_file.h $(wildcard include/*.h)
 
 # Standard-library fixtures exercise the real executables, without model files.
 check-tools: bf16wind tools
-	python3 -B tools/check_file_tools.py
+	"$(PYTHON)" -B tools/check_file_tools.py
 
 clean:
 	rm -f bf16wind *_example $(TOOLS)

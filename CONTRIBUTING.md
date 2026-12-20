@@ -83,7 +83,10 @@ make examples
 make check-tools
 ```
 
-The workflow runs these targets on Linux and macOS. A changed file consumer
+The workflow runs these targets on Linux and macOS. Its isolated Python environment
+includes NumPy so the optional hidden-state generator is exercised too. Locally,
+`make check-tools PYTHON=/path/to/python` selects an interpreter; without NumPy only
+that generator fixture is skipped. A changed file consumer
 needs a fixture that reaches that executable, including a valid case and the
 specific failure it used to accept. A successful header example does not test
 a separate parser in a tool.
