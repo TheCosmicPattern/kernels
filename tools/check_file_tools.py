@@ -237,6 +237,46 @@ class FileTools(unittest.TestCase):
         self.assertEqual(wrong.returncode, 2, wrong.stdout + wrong.stderr)
         self.assertFalse(unused.exists())
 
+        # Orthogonal embeddings and identity attention projections make each
+        # token's score against the earlier key directly calculable.
+        embed = header["model.embed_tokens.weight"]["data_offsets"][1]
+        data[embed-8:embed] = struct.pack("<4H", 0x3F80, 0, 0, 0x3F80)
+        for proj in ("q", "k", "v", "o"):
+            start, end = header[f"model.layers.0.self_attn.{proj}_proj.weight"]["data_offsets"]
+            data[start:end] = struct.pack("<4H", 0x3F80, 0, 0, 0x3F80)
+        tensor_file(self.model, header, data)
+        args = [sys.executable, str(ROOT / "tools/hidden_states.py"),
+                str(self.base), str(output), "2"]
+        amplitude = 1 / math.sqrt(0.5 + config["rms_norm_eps"])
+        score = amplitude**2 / math.sqrt(2)
+        for scaling, angle in ((None, 1), ({"rope_type": "linear", "factor": 2}, 0.5),
+                               ({"type": "linear", "factor": 4}, 0.25)):
+            with self.subTest(scaling=scaling):
+                config["rope_scaling"] = scaling
+                (self.base / "config.json").write_text(json.dumps(config))
+                subprocess.run(args, check=True, capture_output=True, timeout=30)
+                earlier = 1 / (1 + math.exp(score * (1 + math.sin(angle))))
+                second = (amplitude * earlier, 1 + amplitude * (1 - earlier))
+                expected = []
+                for row in ((1 + amplitude, 0), second):
+                    norm = math.sqrt(sum(x*x for x in row)/2 + config["rms_norm_eps"])
+                    expected.extend(x / norm for x in row)
+                for value, reference in zip(struct.unpack("<4f", output.read_bytes()), expected):
+                    self.assertAlmostEqual(value, reference, delta=3e-7)
+
+        for option in ({"rope_scaling": {"rope_type": "dynamic", "factor": 2}},
+                       {"rope_scaling": {"type": "linear", "factor": 0}},
+                       {"rope_interleaved": True}):
+            with self.subTest(option=option):
+                settings = dict(config, rope_scaling=None)
+                settings.update(option)
+                (self.base / "config.json").write_text(json.dumps(settings))
+                output.write_bytes(b"existing measurement")
+                result = subprocess.run(args, capture_output=True, text=True, timeout=30)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("rotary", result.stderr)
+                self.assertEqual(output.read_bytes(), b"existing measurement")
+
 
 if __name__ == "__main__":
     unittest.main(argv=[sys.argv[0]], verbosity=2)

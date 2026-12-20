@@ -96,6 +96,8 @@ PASS  every line above holds.
 
 ## On a real model
 
+The input vectors depend on how the model represents token positions. In the generator's split-half rotary convention, a linear scale of two makes adjacent positions half a step apart in the attention angles. SmolLM2 below uses ordinary positions. The file-tool test checks both conventions against independently calculated hidden states.
+
 `SmolLM2-135M-Instruct` shares its output matrix with its token embedding. [hidden_states.py](../tools/hidden_states.py) uses NumPy to produce the final hidden states for token IDs 1000 through 1255. The original December 2 check compared rounded scores. In the December 17 replay, every input had one survivor. An exhaustive scan of the unrounded scores checked all 256 answers. The product counts exclude that verification scan.
 
 ```sh
