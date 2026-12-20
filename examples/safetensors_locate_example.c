@@ -171,6 +171,34 @@ int main(void) {
         all &= line(st_locate(BUF, len, "zzz", 3u, &t) == ST_NOT_FOUND, "a name that is not a key -> ST_NOT_FOUND");
     }
 
+    {
+        static const char *bad[] = {
+            "{\"a\":{\"dtype\":\"BF16\",\"shape\":[18446744073709551615,2],\"data_offsets\":[0,0]}}",
+            "{\"a\":{\"dtype\":\"BF16\",\"data_offsets\":[0,0]}}",
+            "{\"a\":{\"shape\":[0],\"data_offsets\":[0,0]}}",
+            "{\"a\":{\"dtype\":\"BF16\",\"shape\":[0],\"shape\":[0],\"data_offsets\":[0,0]}}",
+            "{\"a\":{\"dtype\":\"BF16\",\"shape\":[00],\"data_offsets\":[0,0]}}",
+            "{\"__metadata__\":{} \"a\":{\"dtype\":\"BF16\",\"shape\":[0],\"data_offsets\":[0,0]}}"
+        };
+        st_tensor t;
+        int refused = 1;
+        for (size_t i = 0; i < sizeof bad / sizeof bad[0]; ++i) {
+            size_t len = build(bad[i],0);
+            refused &= st_locate(BUF,len,"a",1,&t) == ST_ERR_MALFORMED;
+        }
+        all &= line(refused, "overflow, missing fields, repeated shape, leading zero and missing separator refused");
+        size_t len = build("{\"a\":{\"dtype\":\"BF16\",\"shape\":[18446744073709551615,2,0],\"data_offsets\":[0,0]}}",0);
+        all &= line(st_locate(BUF,len,"a",1,&t) == ST_OK && t.rank == 3,
+                    "a zero dimension makes the whole tensor empty, even after huge dimensions");
+        len = build("{\"a\":{\"dtype\":\"BF16\",\"shape\":[0,0,0,0,0,0,0,0,0],\"data_offsets\":[0,0]}}",0);
+        all &= line(st_locate(BUF,len,"a",1,&t) == ST_ERR_RANK,
+                    "nine dimensions are reported as unsupported, never clipped to eight");
+        const uint8_t escape[] = {'"', '\\'};
+        const uint8_t *p = escape;
+        const char *s; size_t n;
+        all &= line(!st__str(&p,escape+2,&s,&n) && p == escape,
+                    "a trailing escape leaves the input pointer unchanged");
+    }
     printf("%s  all safetensors_locate checks hold.\n", all ? "PASS" : "FAIL");
     return all ? 0 : 1;
 }

@@ -1,6 +1,6 @@
-# `safetensors_locate.h` — Find a Tensor's Bytes in a `.safetensors` File, Safely, Without a JSON Parser
+# `safetensors_locate.h` — locate tensor bytes without a JSON library
 
-One C99 header (`<stddef.h>` and `<stdint.h>` only), with zero allocation, zero mutation, and no byte read past the buffer on any input. Given a `.safetensors` buffer and a tensor name, it returns that tensor's exact absolute byte range, dtype and shape — the one thing an exact-arithmetic kernel needs before it can read a weight, and the one place an ad-hoc byte scan quietly gets wrong.
+One C99 header with `<stddef.h>` and `<stdint.h>` only. It scans a supplied buffer without allocation or mutation and returns a tensor's absolute byte range, dtype and shape. Names are matched as object keys. This is a bounded scanner for the supported fields, rather than a complete JSON or safetensors validator.
 
 ## The format, and the two mistakes
 
@@ -27,7 +27,11 @@ st_status_t st_locate(const uint8_t *buf, size_t len,
 st_status_t st_next(const uint8_t *buf, size_t len, size_t *cursor, st_tensor *out);
 ```
 
-`st_locate` fills `st_tensor` (`begin`, `end` absolute byte offsets; `dtype`; `shape[0..rank)`; and `name`/`dtype_str` pointers into the buffer). `st_next` enumerates every tensor in turn (set `*cursor = 0` first; `"__metadata__"` is skipped). All fifteen safetensors dtypes are named; an unnamed one reports `ST_DTYPE_UNKNOWN` and skips the size check. Status is one of `ST_OK`, `ST_ERR_ARG`, `ST_ERR_TRUNCATED`, `ST_ERR_HEADER`, `ST_NOT_FOUND`, `ST_ERR_MALFORMED`, `ST_ERR_BOUNDS`.
+`st_locate` fills `st_tensor` with absolute `begin`/`end` offsets, dtype, up to eight dimensions and pointers into the original buffer. Keep that buffer alive. Set the enumeration cursor to zero before `st_next`. The header lists fifteen dtype spellings; an unlisted one reports `ST_DTYPE_UNKNOWN` and has no element-size check. Treat it as unsupported if size validation matters.
+
+Names compare the raw bytes between JSON quotes. Escapes are bounded but not decoded. The caller must use the corresponding raw spelling. The scanner skips unknown fields; it does not establish unique names, nonoverlapping ranges or full JSON conformance. The measurement tool checks range tiling separately.
+
+Statuses are `ST_OK`, `ST_NOT_FOUND`, `ST_ERR_ARG`, `ST_ERR_TRUNCATED`, `ST_ERR_HEADER`, `ST_ERR_MALFORMED`, `ST_ERR_BOUNDS` and `ST_ERR_RANK`. A nonzero enumeration cursor must be one returned by the previous successful call.
 
 ## Measured on a real checkpoint
 
@@ -38,13 +42,14 @@ On `SmolLM2-135M-Instruct/model.safetensors` (a 269,060,552-byte file; no weight
 - **272 tensors** enumerated; **30,528** header bytes; **269,030,016** tensor-data bytes.
 - The located ranges **cover exactly 269,030,016 bytes and tile the data region with no gap and no overlap**; `st_locate` by name agrees with the enumeration **for every tensor**.
 - Every byte range and the tensor count agree, tensor for tensor, with an independent `json`-based parse of the same header.
-- Locate rate on one Apple-silicon core: **≈ 74 ns per tensor (≈ 13.5 M tensors/s)**; the figure is machine-dependent, so reproduce it with the command below.
+- The old **≈ 74 ns per tensor** measurement timed repeated enumeration. It did not time named lookup. The tool now labels this quantity `enumeration rate`; named lookups are checked separately before timing.
 
 ## Verify
 
 ```bash
 make standalone
 make examples
+make check-tools
 ```
 
 Or directly:
@@ -69,6 +74,9 @@ cc -std=c99 -O3 -Wall -Wextra -Werror -Iinclude -o measure_safetensors_locate to
 | **Truncated / overrunning header** | Fewer than 8 bytes → `ST_ERR_TRUNCATED`; a header length past the buffer → `ST_ERR_HEADER`. |
 | **Offsets past the data** | `data_offsets` beyond the tensor-data region → `ST_ERR_BOUNDS`; `begin > end` → `ST_ERR_BOUNDS`. |
 | **Inconsistent range** | A byte span that is not `product(shape) × dtype_size` (for a named dtype) → `ST_ERR_MALFORMED`. |
+| **Overflowing shape product** | Refused as malformed, rather than bypassing size validation. An actual zero extent makes the product zero even if another dimension is large. |
+| **Missing or repeated required field** | Missing dtype, shape or offsets, or repeated required keys → `ST_ERR_MALFORMED`. |
+| **More than eight dimensions** | `ST_ERR_RANK`; rank is never silently clipped. |
 | **Malformed JSON** | An unterminated string, missing colon, or object cut off → `ST_ERR_MALFORMED`, with no read past the buffer. |
 | **Absent name** | `ST_NOT_FOUND`. |
 

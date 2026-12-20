@@ -1,40 +1,16 @@
-# AI use in this repository
+# AI use
 
-**AI use.** There is one author, who is solely responsible for
-all content, including any errors. AI tools, principally Anthropic Claude, were
-used as assistive technology — for retrieval, drafting, and implementing and
-running the verification code — under written operating constraints that are
-part of the wider body of work (the table below says where; those files
-are not in this repository) and that predate the results. No model is an author.
+TheCosmicPattern is responsible for the published code, arguments and measurements.
+Anthropic Claude and OpenAI Codex have assisted with reading, implementation,
+mathematical investigation, editing and verification. Model output can contain
+errors and requires the same review as any other proposed contribution.
 
-No claim in this repository rests on a model's assertion. Every behaviour a
-header's page asserts is a line printed by a program that ships with it and
-that a reader can run; the figures measured elsewhere are marked so where they
-appear. The examples, the verification suite, the published refutations and
-the failing twins are the evidence, and none of them depends on how the prose
-was drafted.
+The evidence is available with each result. Code examples compare actual outputs,
+including cases the implementation must refuse. Mathematical arguments state
+their assumptions. Model measurements name the input and baseline. Historical
+experiments whose code is unavailable are identified in [POSTMORTEM](docs/POSTMORTEM.md).
 
-## The method is on disk, dated, and prescriptive
-
-Worth keeping near the shipped text — not as justification, but because it is
-unusual and checkable. The method is not the tooling's. It was written first,
-independently of any output, and the release gates fail when it is not met:
-
-| what the method is | where it is written |
-| :--- | :--- |
-| discovery with no bounds; verification once, after; never mixed | `collatz/.agents/rules/collatz_operating_contract.md` §2–3 |
-| *"the material is the offsets"* — for each symmetry, the exact amount by which it fails | same file, §2, the symmetry/offset inventory |
-| no summarizing; no evaluating during intake | same file, line 1; `OEIS/admin/WORKING_PRACTICE.md`, "No-Motivation Intake" |
-| a supplied description may never enter its own proof chain; a discovered fitted premise invalidates every dependent conclusion | `OEIS/admin/WORKING_PRACTICE.md`, "Structural Prevention Of Fitting", rules 1–10 |
-| the ten proof routes, including the three derived here | ibid., "Accountable Mathematical Dogfooding" |
-| every law carries a `Reason:` and a `Failing Twin:` | all 23 compendia in `AXIOMS/relations/` |
-| a held-out effectivity test before any physical attribution | `OEIS/admin/WORKING_PRACTICE.md`, physical-source return obligations |
-
-Dated, predating the artifacts built under them, and prescriptive rather than
-descriptive: they say what must happen, and the release gates fail when it does
-not. Two of the errors found in this body of work were caught by exactly those
-rules — a tolerance fitted to the result it was testing, and a table hand-copied
-out of agreement with the code that generated it. Both are recorded with their
-grounds rather than quietly corrected.
-
-*One author, named on approved print editions of the papers and not in this repository.*
+[CONTRIBUTING](CONTRIBUTING.md) explains how to reproduce or challenge the work.
+The [shared research practice](https://github.com/TheCosmicPattern/TheCosmicPattern/blob/main/RESEARCH.md)
+connects investigations across the account. Its instructions guide inquiry.
+They cannot certify a proof, the completeness of a review or what a test covers.

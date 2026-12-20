@@ -63,7 +63,7 @@ Or compile and run [`examples/tier_gemv_example.c`](../examples/tier_gemv_exampl
 cc -std=c99 -O3 -Wall -Wextra -Werror -Iinclude -o tier_gemv_example examples/tier_gemv_example.c && ./tier_gemv_example
 ```
 
-Also measure against real checkpoints (`lm_head.weight`, `down_proj`, etc.):
+The measurement tool selects a BF16 `lm_head.weight`, falling back to `model.embed_tokens.weight` only if the head is absent. Inputs must contain complete, nonempty rows of little-endian binary32 values. It does not select arbitrary layer tensors.
 
 ```bash
 cc -std=c99 -O3 -Wall -Wextra -Werror -Iinclude -o measure_tier_gemv tools/measure_tier_gemv.c

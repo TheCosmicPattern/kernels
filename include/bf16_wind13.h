@@ -1,6 +1,5 @@
 /*
- * bf16_wind13.h — Single-Header Lossless 13-Bit-Per-Weight BF16 Row Codec
- *                 & 1 KiB L1-Resident Exact Carry-Save Accumulator (C99)
+ * bf16_wind13.h — lossless BF16 rows and carry-save buckets (C99)
  *
  * Overview:
  *   IEEE-754 bfloat16 stores [sign:1 | exp:8 | mant:7] = 16 bits/weight.
@@ -14,7 +13,7 @@
  *       desc13 = (sign << 12) | ((exp - min_exp) << 7) | mantissa
  *   giving 13.0 bits/weight + 1 byte/row (~18.7% lossless size reduction vs raw BF16),
  *   bit-exact reconstruction, O(1) random-access row offsets without decompressing
- *   preceding rows, and zero floating-point or integer multiply/divide instructions.
+ *   preceding rows. Packing uses integer shifts and bit operations.
  *
  * Explicit Scope & Safety Guard:
  *   If any row contains exponents spanning > 31 values (e.g., unnormalized synthetic
@@ -49,17 +48,13 @@ typedef struct {
     uint8_t applicable; /* 1 iff span <= 31, else 0                                        */
 } bf16_wind13_row_meta_t;
 
-/* Exact packed byte size for a row of K weights: 1 byte min_exp + ceil(13*K / 8) bytes.
- * Uses pure shifts and additions (13*K = 8*K + 4*K + K, with barrier preventing LLVM -O3
- * from re-synthesizing an integer multiply instruction). */
+/* 1 + ceil(13*K/8), or zero if that size does not fit size_t.
+ * Divide K into complete eight-weight groups before forming bit counts. */
 static inline size_t bf16_wind13_row_bytes(size_t K) {
-    size_t k8 = K << 3;
-    size_t k4 = K << 2;
-#if defined(__GNUC__) || defined(__clang__)
-    __asm__ volatile("" : "+r"(k8));
-#endif
-    size_t bits = k8 + k4 + K;
-    return 1u + ((bits + 7u) >> 3);
+    size_t groups = K >> 3, last = K & 7u;
+    size_t tail = 1u + (((last << 3) + (last << 2) + last + 7u) >> 3);
+    if (groups > (SIZE_MAX-tail)/13u) return 0;
+    return (groups << 3) + (groups << 2) + groups + tail;
 }
 
 /* Measure exponent range of a BF16 row without modifying data. */
@@ -103,6 +98,7 @@ static inline bf16_wind13_status_t bf16_wind13_pack_row(
 ) {
     if (!w || !out_bytes) return BF16_WIND13_ERR_INVALID_ARG;
     size_t need = bf16_wind13_row_bytes(K);
+    if (!need || K > SIZE_MAX / sizeof(*w)) return BF16_WIND13_ERR_INVALID_ARG;
     if (out_cap < need) return BF16_WIND13_ERR_BUF_TOO_SMALL;
 
     bf16_wind13_row_meta_t meta = bf16_wind13_measure_row(w, K);
@@ -144,6 +140,7 @@ static inline bf16_wind13_status_t bf16_wind13_unpack_row(
 ) {
     if (!in_bytes || !out_w) return BF16_WIND13_ERR_INVALID_ARG;
     size_t need = bf16_wind13_row_bytes(K);
+    if (!need || K > SIZE_MAX / sizeof(*out_w)) return BF16_WIND13_ERR_INVALID_ARG;
     if (in_len < need) return BF16_WIND13_ERR_BUF_TOO_SMALL;
 
     uint16_t min_exp = (uint16_t)in_bytes[0];
@@ -200,6 +197,7 @@ static inline bf16_wind13_status_t bf16_wind13_accum_csa64(
         return BF16_WIND13_ERR_INVALID_ARG;
     }
     size_t need = bf16_wind13_row_bytes(K);
+    if (!need || K > SIZE_MAX / (128u * sizeof(*col_lut128))) return BF16_WIND13_ERR_INVALID_ARG;
     if (in_len < need) return BF16_WIND13_ERR_BUF_TOO_SMALL;
 
     const uint32_t min_exp = (uint32_t)in_bytes[0];

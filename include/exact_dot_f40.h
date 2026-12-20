@@ -1,13 +1,12 @@
 /*
- * exact_dot_f40.h — Single-Header Zero-Float, Zero-Multiply, Permutation-Invariant
- *                   Exact Multi-Stage Carry-Save Dot Product (C99)
+ * exact_dot_f40.h — integer BF16 x F40 dot product with one final rounding
  *
  * Overview:
  *   Computes the exact round-half-even 40-bit-significand floating-point dot product
  *   of a bfloat16 weight row W[0..K-1] against an exact 40-bit-significand input
  *   vector X[0..K-1] using ONLY unsigned integer shifts, additions, and bitwise ops:
- *     - Zero floating-point types or FPU instructions (`h_sf = 0, h_vf = 0`)
- *     - Zero hardware integer multiply/divide instructions (`imul = 0`)
+ *     - No floating-point variables or source-level value multiplication
+ *       (instruction selection depends on the compiler)
  *     - 0.0 summation-order drift across all K! column permutations
  *     - Recovers catastrophic cancellation (e.g., x = (1, 1, 2^-41), w = (1, -1, 1)
  *       yields exact 2^-41 instead of 0.0)
@@ -21,6 +20,10 @@
  *   xw  = f[1] : bit 63 = sign (0 = +, 1 = -); bits [15:0] = biased exponent e
  *                Value = (-1)^sign * m * 2^(e - BIAS - 39),  BIAS = 1024
  *                (so 1.0 has m = 1ULL << 39, e = 1024; 2^-41 has m = 1ULL << 39, e = 983)
+ *   Arrays must be valid, significands normalized, and intermediate/result
+ *   exponents representable. The checked API validates length, BF16 finiteness
+ *   and stage completion; it does not validate arbitrary hand-built F40 values.
+ *   See docs/exact_dot_f40.md for the exercised families and conversion limits.
  *
  * License: Apache-2.0
  * Dependencies: <stddef.h>, <stdint.h> only (freestanding C99, zero libc calls).

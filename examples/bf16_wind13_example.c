@@ -43,6 +43,12 @@ int main(void) {
     static uint8_t packed[ROWS * (1 + (13 * K + 7) / 8)];
     const size_t stride = bf16_wind13_row_bytes(K);
     int ok = 1;
+    int sizes = bf16_wind13_row_bytes(SIZE_MAX) == 0;
+    for (size_t k = 0; k < 4096; ++k)
+        sizes &= bf16_wind13_row_bytes(k) == 1 + (13*k+7)/8;
+    if (!sizes) ok = 0;
+    printf("row sizes from 0 through 4095 agree; unrepresentable size refused: %s\n",
+           sizes ? "yes" : "NO");
 
     for (int r = 0; r < ROWS; ++r) {
         for (int j = 0; j < K; ++j) rows[r][j] = weight();

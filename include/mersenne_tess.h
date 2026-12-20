@@ -1,18 +1,16 @@
 /*
- * mersenne_tess.h — Non-Cryptographic Order-Carrying Emergent Tamper Localizer (C99)
+ * mersenne_tess.h — rolling fingerprints and changed-span comparison (C99)
  *
- * Honest Engineering Scope (Read First!):
- *   This is NOT a cryptographic hash (do NOT use for adversarial security or signatures).
- *   It is a fast, zero-float, zero-multiply, zero-divide algebraic bit-rot / shard-tamper
- *   localizer over Mersenne widths w = 2^r - 1 (like xxHash / CRC / Rabin CDC with exact
- *   composition F(a || b) = rotl_w(F(a), |b|) ^ F(b) and an emergent hierarchy requiring
- *   zero fixed block boundaries).
+ *   Use widths 7, 15, 31 or 63 and caller-owned output arrays.
+ *   Composition preserves concatenation order. Multiple changes can cancel.
+ *   Use direct byte comparison to establish equality. This fingerprint
+ *   supplies no cryptographic integrity.
  *
  * Algebraic Law:
  *   - State recurrence: acc_{t+1} = rotl_w(acc_t, 1) ^ fold_w(x_t)
  *   - Composition law:  F(a || b) = rotl_w(F(a), |b|) ^ F(b)
  *   - Mersenne modulo:  k mod (2^r - 1) via bit-folding (zero udiv, zero mul)
- *   - Emergent closure: d = (acc ^ mirror_w(acc)) & mask(w >> 1)
+ *   - Span closure: d = (acc ^ mirror_w(acc)) & mask(w >> 1)
  *       d == 0            -> palindrome closure (tag = 0xFE)
  *       (d & (d - 1))==0  -> unique mirror-pair closure (tag = ctz(d))
  *
@@ -118,7 +116,8 @@ typedef struct {
     uint64_t tail;
 } mtess_level_t;
 
-/* Sieve one level of byte/word stream into emergent content-defined epochs. */
+/* Split a byte stream by the stated palindrome and mirror-pair conditions.
+ * Each output array must hold n elements. The remaining suffix is in out_tail. */
 static inline size_t mtess_sieve_bytes(
     const uint8_t *in_bytes,
     size_t n,

@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -16,23 +17,25 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest]
     steps:
-      - uses: actions/checkout@v5
-      - name: Build the CLI and run every header's checks
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - name: Run the five-header CLI checks
         run: make verify
-      - name: Prove each header compiles alone in an empty directory
+      - name: Compile every header in isolation
         run: make standalone
-      - name: Build and run the smallest program that uses each header
+      - name: Exercise all eight header examples
         run: make examples
+      - name: Exercise file readers, measurements and conversion failures
+        run: make check-tools
 
   no-binaries:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - name: Reject tracked weights and compiled artifacts
         run: |
           set -e
           bad=$(git ls-files \
-            | grep -E '\.(safetensors|gguf|bin|pt|pth|ckpt|dylib|so|dll|a|o)$' \
+            | grep -E '(^|/)(bf16wind|measure_argmax|measure_tier_gemv|measure_safetensors_locate|[^/]+_example)$|\.dSYM/|\.(safetensors|gguf|bin|pt|pth|ckpt|dylib|so|dll|a|o|pyc|exe)$' \
             || true)
           if [ -n "$bad" ]; then
             echo "These must not be tracked (see NOTICE and CONTRIBUTING.md):"

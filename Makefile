@@ -1,21 +1,19 @@
 CC      ?= cc
 CFLAGS  ?= -std=c99 -O3 -Wall -Wextra -Werror
 INCLUDE := -Iinclude
+TOOLS   := measure_argmax measure_tier_gemv measure_safetensors_locate
 
-.PHONY: all verify standalone examples clean
+.PHONY: all verify standalone examples tools check-tools clean
 
 all: bf16wind
 
-bf16wind: src/bf16wind.c $(wildcard include/*.h)
+bf16wind: src/bf16wind.c src/tensor_file.h $(wildcard include/*.h)
 	$(CC) $(CFLAGS) $(INCLUDE) -o $@ src/bf16wind.c
 
-# Run every header's own checks.
 verify: bf16wind
 	./bf16wind verify
 
-# Prove each header compiles ALONE, in an empty directory, with nothing else
-# present. This is the property that lets a reader drop one file into their own
-# project and have it work.
+# Each computation header must compile without the rest of this repository.
 standalone:
 	@set -e; for h in include/*.h; do \
 	  n=$$(basename $$h); t=$$(mktemp -d); \
@@ -25,13 +23,21 @@ standalone:
 	  echo "standalone OK  $$n"; rm -rf $$t; \
 	done
 
-# Build and run the smallest program that uses each header. Each one exits
-# non-zero if the property it shows stops holding.
 examples:
 	@set -e; for c in examples/*_example.c; do \
 	  n=$$(basename $$c .c); \
 	  $(CC) $(CFLAGS) $(INCLUDE) -o $$n $$c; ./$$n; rm -f $$n; \
 	done
 
+tools: $(TOOLS)
+
+$(TOOLS): %: tools/%.c src/tensor_file.h $(wildcard include/*.h)
+	$(CC) $(CFLAGS) $(INCLUDE) -o $@ $<
+
+# Standard-library fixtures exercise the real executables, without model files.
+check-tools: bf16wind tools
+	python3 -B tools/check_file_tools.py
+
 clean:
-	rm -f bf16wind *_example measure_argmax measure_tier_gemv
+	rm -f bf16wind *_example $(TOOLS)
+	rm -rf bf16wind.dSYM $(addsuffix .dSYM,$(TOOLS))

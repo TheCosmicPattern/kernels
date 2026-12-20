@@ -1,22 +1,21 @@
-# Built artifacts: this repository ships source only. Releases publish
-# checksums, never binaries in the tree.
+# Built artifacts and model files are kept out of the source repository.
 bf16wind
 *_example
 measure_argmax
 measure_tier_gemv
+measure_safetensors_locate
 *.o
 *.a
 *.dylib
 *.so
 *.dll
-
-# Model weights are never distributed here. See NOTICE.
+*.dSYM/
+*.pyc
 *.safetensors
 *.gguf
 *.bin
 *.pt
 *.pth
 *.ckpt
-
 .DS_Store
 __pycache__/

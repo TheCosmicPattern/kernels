@@ -1,180 +1,72 @@
-# Kernels — exact arithmetic, weight storage and fault protection
+# Kernels — exact sums, weight storage and fault protection
 
-Eight standalone C99 headers for reproducible accumulation, certified output screening, lossless BF16 row access, and error detection/correction. Each technique has a separate guarantee, baseline and failure case.
+**The same four terms sum to 0, 1 or 2 in float32, depending on evaluation order. Their exact sum is 2.** These eight C99 headers preserve the information needed for their particular computation, from unrounded products to the position of a byte or the stored check on a weight block.
 
-**The same four terms sum to `0`, `1`, or `2` in float32, depending on loop order. Here they sum to `2` in all `24` orders.** On `SmolLM2-135M-Instruct`, the output-head prescreen skips **`47.29%` of weight–input products** using bounds that keep the exact winner; lossless row storage uses **`13.0122` bits per weight** with `O(1)` row access and **`0` bit errors across `204,672` rows**. A separate in-place code repairs single-bit faults in the protected bits with **`0` extra storage bytes**.
+Each header compiles independently. Choose one through [the guide](docs/README.md), or run the examples without downloading a model.
 
-Run `make verify` and `make examples` for the arithmetic and fault witnesses; the [measurement table below](#what-each-one-does-and-what-it-is-measured-against) gives the checkpoint commands and input counts. The `47.29%` is a product-count reduction on `256` hidden states, not end-to-end inference speed. Lossless packing keeps every weight bit; **in-place SECDED instead uses the two lowest mantissa bits of each weight for parity**, changing the weights while protecting their upper `14` bits.
-
-Build the eight standalone C99 headers with `-std=c99 -O3 -Wall -Wextra -Werror`. Exact accumulation spans `200` octaves down to `2^-133`. The [failed mantissa experiment](#what-broke-on-the-way-here) explains why counting changed bits alone cannot measure an error in weight.
-
-- **Ordered magnitude (`bf16_wind13.h`, `exact_dot_f40.h`, `argmax_prescreen.h`, `tier_gemv.h`):** lossless `O(1)` row storage (`0` bit errors across `204,672` rows), `200`-octave exact accumulation down to subnormal `2^-133`, rigorous output-vocab pruning, and zero-float 640-bit interval-certified exponent-tier GEMV.
-- **Parity, framing and location (`bf16_secded_inplace.h`, `epoch_stream.h`, `mersenne_tess.h`, `safetensors_locate.h`)** cover `224/224` single-bit repairs and `24,976/24,976` two-bit detections using two mantissa bits, `1.000×` bijective framing, divide-free span comparison and `272/272` tensor ranges located without a JSON parser under ASan and UBSan.
-- **Hubs inside this repository:** grouped header guide in **[`docs/README.md`](docs/README.md)** · four published refutations & boundaries in **[`docs/POSTMORTEM.md`](docs/POSTMORTEM.md)** · companion format spec in **[`docs/RFC_ROW_MMAP.md`](docs/RFC_ROW_MMAP.md)**.
-
-Each header compiles **alone** in an empty directory; no build system and no model weights are distributed.
-
-> **Status: draft working form.** Scope and footing per statement: [`OPEN_STATEMENTS.md`](OPEN_STATEMENTS.md). Author-maintained errata (kept after fixing): [`ERRATA.md`](ERRATA.md). Independent objections: [`OUTSIDE_REPORTS.md`](OUTSIDE_REPORTS.md).
-
-## Verify
-
-```bash
-make verify        # build the CLI and run every header's own checks
-make standalone    # prove each header compiles alone in an empty directory
-make examples      # build and run the smallest program that uses each header
+```sh
+make verify        # CLI checks for five headers
+make standalone    # compile each computation header in isolation
+make examples      # exercise all eight headers
+make check-tools   # build and challenge the actual file-loading tools
 ```
 
-Each command exits non-zero if anything it checks stops holding. They need a C99
-compiler and nothing else, and together take a few seconds. With a checkpoint
-on disk (none is distributed here), two more commands measure it whole:
+The headers use standard integer types and allocate no memory. The CLI and measurement tools use POSIX file access; `check-tools` also needs standard-library Python. Only `tools/hidden_states.py` needs NumPy. Model weights are obtained separately under their own licences.
 
-```bash
-./bf16wind inspect model.safetensors                     # every 2D bfloat16 row: span, packed size, round trip
-python3 tools/compare_compressors.py model.safetensors   # the same tensors under zlib -9 and lzma (standard library only)
+## What can otherwise disappear?
+
+Permuting complete products preserves their exact sum. Exchanging byte runs can change a stream fingerprint. A zero product occupies a count even when it adds nothing. A preceding frame can retain a reset that disappears when an interval is deleted.
+
+The examples make these differences consequential. They include nine exact winning sets hidden behind four scores printed as 1, a zero-byte run that changes later comparison, and a source byte recovered from its frame and original predecessor. The [arguments and implementations](docs/README.md) state which information each use requires.
+
+## What each header does
+
+| Header | Use | Evidence and boundary |
+|---|---|---|
+| [bf16_wind13](docs/bf16_wind13.md) | Lossless BF16 rows at fixed offsets | `1 + ceil(13K/8)` bytes per applicable row. On all 204,672 SmolLM2-135M-Instruct rows, 13.0122 bits/weight and zero reconstruction errors. Refuses exponent spans above 31 and unrepresentable sizes. |
+| [exact_dot_f40](docs/exact_dot_f40.md) | BF16 × F40 accumulation with one final rounding | All 24 column orders agree on the cancellation example. Retains `2^-41` and the `2^-133` BF16 subnormal. Checked calls refuse overlong rows and nonfinite weights; hand-built F40 and conversion limits are stated on its page. |
+| [argmax_prescreen](docs/argmax_prescreen.md) | Bound candidates before settling the winner exactly | Skipped 47.29% of products on 256 SmolLM2 hidden states. A float comparison loses 14 of 40 synthetic winners; the unrounded comparison retains them. |
+| [tier_gemv](docs/tier_gemv.md) | Merge exact dots and certify an early matrix-vector winner | All six merge orders retain `2^-282` after cancellation in an 8,192-column row. Sum and count remain separate; overflowing counts and nonfinite inputs are refused. |
+| [bf16_secded_inplace](docs/bf16_secded_inplace.md) | Protect upper weight bits without extra bytes | Replaces the two lowest mantissa bits. Both formats repair 224 singles and flag 24,976 doubles in the protected block with intact checks. The balanced format reduces triple miscorrections from 31,136 to 20,384. |
+| [mersenne_tess](docs/mersenne_tess.md) | Compare closed byte spans and the remaining suffix | One level brackets every single-bit change on equal-length inputs. Width-7 stacks missed 14 of 100 flips. A wider upper fingerprint held all 100 in that sample; it is not a general multi-error guarantee. |
+| [epoch_stream](docs/epoch_stream.md) | Byte-for-byte stream framing with local decoding | A frame and its original predecessor recover the source byte. The previous two-byte checkpoint is unnecessary for this use. Framing is bijective and adds no redundancy for detecting damage. |
+| [safetensors_locate](docs/safetensors_locate.md) | Locate a tensor's key, shape, dtype and byte range | Distinguishes names in metadata values, validates supported field sizes without overflow and refuses rank above eight. Unknown dtypes and JSON escaping have explicit limits. |
+
+## Measure a checkpoint
+
+```sh
+./bf16wind inspect model.safetensors
+python3 tools/compare_compressors.py model.safetensors
+make tools
+./measure_safetensors_locate model.safetensors
+./measure_argmax model.safetensors hidden.f32
+./measure_tier_gemv model.safetensors hidden.f32
 ```
 
----
+The matrix tools select `lm_head.weight`, or tied token embeddings if the head is absent. Input files contain complete rows of little-endian binary32 values. The [hidden-state tool](tools/hidden_states.py) generates such inputs for the supported Llama architecture.
 
-## What each one does, and what it is measured against
+The recorded SmolLM2-135M-Instruct measurements used all 211 two-dimensional BF16 tensors, 134,479,872 weights. Their winding took 13.0122 bits/weight, against 12.7084 for zlib and 11.3380 for lzma on the same tensors. Those compressed streams had no row index. A 576-weight packed row has a 937-byte stride. Six loaded-machine runs on 2026-12-02 measured 504–991 MB/s pack-and-unpack; an earlier run recorded 1,156 MB/s.
 
-| header | what it does | measured |
-| :--- | :--- | :--- |
-| [`bf16_wind13.h`](include/bf16_wind13.h) | lossless `bfloat16` row storage by relative-exponent winding, with `O(1)` row access | on the whole of `SmolLM2-135M-Instruct` (`bf16wind inspect`): **`13.0122` bits/weight**, all `204,672` rows fit (widest span `28`), `0` bit errors — against `zlib -9` at `12.7084` and `lzma` at `11.3380` on the same tensors (`tools/compare_compressors.py`), both of which lose random access; `937 B` stride for a 576-weight row; `504`–`991 MB/s` pack+unpack over six runs of `make verify` on `2026-12-02` with the machine loaded (an earlier run recorded `1156 MB/s`) |
-| [`exact_dot_f40.h`](include/exact_dot_f40.h) | multi-stage carry-save integer dot product with a sticky tail and certified-rounding early exit | **`0.0` drift across all `24` column permutations**, where a float32 accumulator gives `0`, `1` or `2` on a row whose exact sum is `2` (both printed by `make verify`); exact `2^-41` recovery under catastrophic cancellation; exact across `200` octaves including the `bfloat16` subnormal `2^-133` |
-| [`argmax_prescreen.h`](docs/argmax_prescreen.md) | A sole survivor wins. Compare multiple survivors before rounding. [Why can four scores that all print as 1 have nine different winning sets?](docs/argmax_prescreen.md#what-do-the-missing-rows-tell-us) | **47.29% of products skipped** on the `49,152 × 576` output matrix of `SmolLM2-135M-Instruct`. All 256 sole survivors agree with exhaustive comparison. Synthetic checks cover 300 inputs, 9,600 selection and order cases and a float rule that drops 14 of 40 winners. |
-| [`tier_gemv.h`](include/tier_gemv.h) | [Split a BF16 × float32 dot across workers](docs/tier_gemv.md#split-a-dot-product-across-workers). All six merge orders retain `2^-282` after cancellation in an `8,192`-column row. The same 640-bit arithmetic certifies matrix-vector argmax by exponent tier. | `make examples`: near-tie failing twin (`1.0078125` vs `1.0 + 0.015625`) resolved cleanly without early mis-exit, `100` of `100` `256 × 256` queries match exact 640-bit exhaustive dots while skipping `>50%` of integer multiplies, subnormal `2^-133` + cancellation bit-exact with `exact_dot_f40.h` |
-| [`bf16_secded_inplace.h`](docs/bf16_secded_inplace.md) | Store checks in the two lowest mantissa bits of every weight. No bytes added. The weights change (mean 0.70%, largest 2.34% in the default example). | Both layouts repair 224 singles and flag 24,976 doubles in the protected block. Among 1,848,224 triples, wrong repairs fall from 31,136 to 20,384 with the [opt-in balanced layout](docs/bf16_secded_inplace.md#optimal-one-bit-rectangle-check-opt-in-balanced-format). With a known exponent range, the separate overwrite test repairs 96 of 96 cases. |
-| [`mersenne_tess.h`](docs/mersenne_tess.md) | bracket a changed bit using span words, positions and the open suffix | One level brackets every single-bit change on equal-length inputs. The example checks both input orders on all bytes at four widths. On 256 KiB the width-7 stack missed 14 of 100 flips. Width 7 below and 31 above held all 100 in 2,267 comparisons on average against 66,380 at one level. The earlier 10 MB figure (103 against 15,547) remains withdrawn pending a reproducible harness. |
-| [`epoch_stream.h`](include/epoch_stream.h) | framing for a byte stream that can be entered anywhere from a saved 2-byte state | **`1.000×`** — bijective, so framing costs nothing; damage stays local (a changed byte spoils one or two decoded bytes, a lost one at most one) but is **not detected**; `15/15` non-zero section shifts reported by its three-way split |
-| [`safetensors_locate.h`](include/safetensors_locate.h) | find a tensor's exact byte range, dtype and shape in a `.safetensors` buffer, with no JSON parser, no allocation, no mutation and no out-of-bounds read on any input | on `SmolLM2-135M-Instruct` (`tools/measure_safetensors_locate.c`): all **`272`** tensors located, their byte ranges **tile the `269,030,016`-byte data region with no gap and no overlap** and agree tensor-for-tensor with an independent `json` parse; in `make examples`, a `"__metadata__"` value equal to a tensor's name is not mistaken for it (a naive substring scan is), and truncated or malformed input returns a status with no read past the buffer (AddressSanitizer- and UBSan-clean) |
+The prescreen measurement used the 49,152 × 576 output matrix and 256 hidden states. Its 47.29% reduction counts products, not end-to-end inference time. The locator measurement found 272 tensors whose ranges tiled all 269,030,016 data bytes. Its old approximately 74 ns/tensor timer measured enumeration, not named lookup.
 
-`make verify` prints, on your machine: the bits per weight, the widest row
-span (a row that does not fit stops it with an error), the row stride and the
-pack speed; the permutation, float32, cancellation and
-200-octave results; all four error-correction counts; the composition law
-across the 294,912-byte split; and the framing round trip and the split's
-section-shift count. If
-one of those does not reproduce, that is the bug report this repository most
-wants.
-
-The whole-checkpoint figures are printed by `bf16wind inspect` and
-`tools/compare_compressors.py` on a checkpoint you supply; the shard
-localizer's comparison counts and the error-correction counts by
-`make examples`. Until `2026-12-02` the compressor comparison (`12.80` and
-`11.98` bits per weight, on a block of `SmolLM2-1.7B-Instruct`) and the float32
-figure came from runs outside this repository.
-
-**Deciding whether to drop one file into your own project?** Start with the
-grouped documentation map in [`docs/README.md`](docs/README.md) (ordered
-magnitude vs. finite-field parity vs. refutations and RFC), or jump straight to
-any header's page: [`docs/exact_dot_f40.md`](docs/exact_dot_f40.md),
-[`docs/argmax_prescreen.md`](docs/argmax_prescreen.md),
-[`docs/tier_gemv.md`](docs/tier_gemv.md),
-[`docs/bf16_wind13.md`](docs/bf16_wind13.md),
-[`docs/mersenne_tess.md`](docs/mersenne_tess.md),
-[`docs/bf16_secded_inplace.md`](docs/bf16_secded_inplace.md),
-[`docs/epoch_stream.md`](docs/epoch_stream.md) and
-[`docs/safetensors_locate.md`](docs/safetensors_locate.md). Each page explains
-what the header computes, the smallest program that uses it (`make examples`
-builds and runs all eight), and what its code does at the edges.
-
-**Nothing here is cryptographic.** The error-correcting code and the shard
-localizer detect *random* corruption — bit rot, a bad DMA, a truncated
-download — and will catch a careless edit. They have no key, and anyone who can
-write to a file can recompute them. For integrity against an adversary, use a
-keyed MAC. See [`SECURITY.md`](SECURITY.md).
-
----
+These historical measurements used an Apple M3, one core, and separately obtained checkpoints including SmolLM2-135M-Instruct, SmolLM2-1.7B-Instruct, Qwen3-0.6B 4-bit and DeepSeek-V2-Lite-Chat 4-bit where their pages specify. `make verify` uses generated weights when the default checkpoint is absent and prints that fact. An explicitly supplied invalid checkpoint is refused.
 
 ## What broke on the way here
 
-Four results that did not work are published alongside the eight that did, in
-[`docs/POSTMORTEM.md`](docs/POSTMORTEM.md). They are not a disclaimer; they are
-the reason the numbers above are believable.
+Snapping seven-bit mantissas to nearby Hamming codewords sent the recorded model perplexity from 188.54 to 2,254.94, and to 16,051.88 when normalization weights were included. One flipped mantissa bit can mean either `1/128` or `64/128` of a power of two. Equal bit distance alone supplies no numerical error bound.
 
-The sharpest one: `bfloat16` has a 7-bit mantissa, and the `[7,4,3]` Hamming code
-tiles all 128 7-bit patterns into 16 radius-1 spheres. Snapping each mantissa to
-its nearest codeword looks like free 4-bit compression with built-in error
-structure. **Run on a real 30-layer transformer it destroyed the model** —
-perplexity `188.54 → 2,254.94`, and `16,051.88` on normalization weights.
+The [postmortem](docs/POSTMORTEM.md) preserves that experiment, the one-stage bound that pruned nothing, ambiguous unnamed normalization layers, and the stacked fingerprint misses. It also records research results not shipped as standalone kernels. The ARM64 cast measurement originally labelled “Apple Accelerate” used OpenBLAS; the actual Accelerate comparison was faster than that kernel. Folded rotary positions require relative translation across windows as well as orientation. The source and limitations belong beside each result.
 
-The reason is exact and it is the design rule for everything in this repository:
-an unordered code metric is blind to positional bit significance. Flipping bit 0
-of a mantissa moves a weight by `1/128 ≈ 0.78%`. Flipping bit 6 moves it by
-`64/128 = 50%`. **Both are Hamming distance 1.** So a radius-1 "correction" will
-cheerfully throw away half a weight's magnitude to save one bit of parity. It is
-worst where a weight crosses a power of two: `0x3FFF` (`1.9921875`) and `0x4000`
-(`2.0`) are neighbours in value and 15 bits apart, and in `SmolLM2-135M-Instruct`
-575 of the 576 weights of the final RMSNorm lie on the two sides of `2.0`
-(exponent field `0x7F` or `0x80`). Until `2026-12-02` this paragraph said
-`576/576`; read again from the checkpoint, it is 575.
+The [companion row-layout proposal](docs/RFC_ROW_MMAP.md) builds on the existing lossless codec. Its package and fused Metal consumer remain proposed.
 
-**Which changes of order should preserve the answer?** Permuting complete
-products preserves their exact sum. Regrouping adjacent byte runs preserves
-the [stream fingerprint](docs/mersenne_tess.md), but exchanging the runs
-can change it. Even a run of zero bytes rotates the preceding contribution.
-The number of changed bits alone measures neither effect.
+## Contribute
 
-Two other refutations: single-stage Cauchy–Schwarz output-vocabulary pruning
-removed `0.0%` of rows (the repair was a two-stage mean-centered cascade), and
-blind layer-norm pairing reaches `28/30` layers, not `30/30` — two interior
-layers are genuinely ambiguous without metadata. The fourth is in the table
-above: the shard localizer's stacked levels at width 7 miss a flipped bit in
-14 of 100 trials, repaired by giving the levels above the bottom a wider
-fingerprint.
+[Open work](OPEN_STATEMENTS.md) identifies questions tied to the actual APIs. [Report a counterexample or measurement](OUTSIDE_REPORTS.md) with input bits, expected result and what ran. The [workflow](.github/workflows/verify.yml) exercises headers and real file consumers on Linux and macOS.
 
----
+[Errata](ERRATA.md) retains corrections. [CONTRIBUTING](CONTRIBUTING.md) describes review and reproduction. These checks have finite scope; the proofs, input contracts and performance measurements need their own evidence.
 
-## Measurement conditions
+The fault codes and fingerprints address accidental corruption. They are not cryptographic authentication; see [SECURITY](SECURITY.md).
 
-Measured against publicly distributed checkpoints, obtained separately under
-their own licences and **not redistributed here**: `SmolLM2-135M-Instruct` and
-`SmolLM2-1.7B-Instruct` (HuggingFaceTB), `Qwen3-0.6B` 4-bit (Qwen / Alibaba
-Cloud), `DeepSeek-V2-Lite-Chat` 4-bit (DeepSeek). Hardware: Apple M3, single
-core. See [`NOTICE`](NOTICE).
+[Apache-2.0](LICENSE) · [Notice](NOTICE) · [Citation](CITATION.cff) · [AI assistance](AI_USE.md)
 
-`make verify` falls back to synthetic data when no checkpoint is present, and
-says so in its first line, so the suite is runnable with nothing downloaded.
-
----
-
-## Related, and not claimed here
-
-Three further results of the same line were measured with the author's research
-code and **are not yet in this repository** as files that run alone: an ARM64
-cast kernel in one instruction-cache line (`1.92×` Apple Accelerate on one core),
-SECDED healing of quantization scales (its whole-word repair is now in
-`bf16_secded_inplace.h`), and folded rotary positions with a one-bit cocycle.
-[`docs/POSTMORTEM.md`](docs/POSTMORTEM.md) lists each with its figures and where
-it lives. The output-vocabulary argmax was brought in on `2026-12-02` as
-`argmax_prescreen.h`, and the multiply-on-demand 640-bit interval-certified
-exponent-tier GEMV (`L36`) was rebuilt cleanly on `2026-12-04` as `tier_gemv.h`.
-
----
-
-## Upstream
-
-[`docs/RFC_ROW_MMAP.md`](docs/RFC_ROW_MMAP.md) proposes the row-mmap format as a
-**companion** to `safetensors` — no change to the core specification. A
-spec-change request gets refused on sight; a companion format gets read.
-
-[`safetensors_locate.h`](include/safetensors_locate.h) goes the other way: it
-reads an unmodified `.safetensors` file as it lies, finding any tensor's exact
-byte range without a JSON parser and without a byte read past the buffer — the
-precursor an exact-arithmetic kernel needs before it can touch a weight.
-
----
-
-## Citation, licence, AI use
-
-[Apache-2.0](LICENSE) with the Section 3 patent grant; the algorithms are
-published as public prior art — see [`NOTICE`](NOTICE).
-Citation metadata: [`CITATION.cff`](CITATION.cff).
-One author, solely responsible for the content; named on approved print editions of the papers and not in this repository.
-AI tools were used as assistive technology under written constraints that
-predate the results; [`AI_USE.md`](AI_USE.md) says what they are and where
-they are written.
-Contributing, and what this repository claims so you know what to attack:
-[`CONTRIBUTING.md`](CONTRIBUTING.md).
-
-[Explore connected scenes](https://github.com/TheCosmicPattern/TheCosmicPattern/blob/main/ATLAS.md#where-did-the-missing-contribution-go) · [Workshop map](https://github.com/TheCosmicPattern/TheCosmicPattern).
+[Explore the connected mathematics](https://github.com/TheCosmicPattern/TheCosmicPattern/blob/main/ATLAS.md#where-did-the-missing-contribution-go) · [TheCosmicPattern](https://github.com/TheCosmicPattern/TheCosmicPattern)

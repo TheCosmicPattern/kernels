@@ -23,7 +23,12 @@ import numpy as np
 
 def load(path):
     with open(path, "rb") as f:
-        n = struct.unpack("<Q", f.read(8))[0]
+        length = f.read(8)
+        if len(length) != 8:
+            raise ValueError("missing safetensors header length")
+        n = struct.unpack("<Q", length)[0]
+        if n == 0 or n > 100_000_000 or n > os.fstat(f.fileno()).st_size - 8:
+            raise ValueError("invalid safetensors header length")
         hdr = json.loads(f.read(n))
     base = 8 + n
     buf = np.memmap(path, dtype=np.uint8, mode="r")
@@ -34,7 +39,12 @@ def load(path):
         if m["dtype"] != "BF16":
             raise SystemExit(f"{k}: dtype {m['dtype']}, expected BF16")
         s, e = m["data_offsets"]
-        raw = np.frombuffer(buf[base + s:base + e], dtype=np.uint16)
+        shape = m["shape"]
+        if any(type(v) is not int or v < 0 for v in (s, e, *shape)) or not (
+            0 <= s <= e <= len(buf)-base and e-s == 2*math.prod(shape)
+        ):
+            raise ValueError(f"{k}: invalid tensor range or shape")
+        raw = np.frombuffer(buf[base + s:base + e], dtype="<u2")
         out[k] = (raw.astype(np.uint32) << 16).view(np.float32).reshape(m["shape"])
     return out
 
@@ -45,9 +55,16 @@ def main(argv):
         return 2
     mdir, out_path = argv[0], argv[1]
     T = int(argv[2]) if len(argv) > 2 else 256
-    cfg = json.load(open(os.path.join(mdir, "config.json"), encoding="utf-8"))
+    if T <= 0:
+        raise ValueError("N_TOKENS must be positive")
+    with open(os.path.join(mdir, "config.json"), encoding="utf-8") as config:
+        cfg = json.load(config)
     L, d, H, KV = cfg["num_hidden_layers"], cfg["hidden_size"], cfg["num_attention_heads"], cfg["num_key_value_heads"]
+    if min(d, H, KV) <= 0 or L < 0:
+        raise ValueError("expected positive model dimensions and a nonnegative layer count")
     hd, eps, theta = d // H, cfg["rms_norm_eps"], cfg["rope_theta"]
+    if d % H or H % KV or hd % 2:
+        raise ValueError("expected complete attention heads and even rotary width")
     w = load(os.path.join(mdir, "model.safetensors"))
 
     def rms(x, g):
@@ -62,6 +79,8 @@ def main(argv):
         return np.concatenate([x1 * c - x2 * s, x1 * s + x2 * c], -1).astype(np.float32)
 
     ids = np.arange(1000, 1000 + T)
+    if 1000 + T > len(w["model.embed_tokens.weight"]):
+        raise ValueError("requested token IDs exceed the embedding vocabulary")
     pos = np.arange(T, dtype=np.float32)
     x = w["model.embed_tokens.weight"][ids]
     mask = np.tril(np.ones((T, T), dtype=bool))
@@ -85,7 +104,7 @@ def main(argv):
         u = h @ w[p + "mlp.up_proj.weight"].T
         x = x + ((g / (1 + np.exp(-g))) * u) @ w[p + "mlp.down_proj.weight"].T
     x = rms(x, w["model.norm.weight"]).astype(np.float32)
-    x.tofile(out_path)
+    x.astype("<f4").tofile(out_path)
     print(f"{T} hidden states of {d} float32 values written to {out_path}")
     return 0
 

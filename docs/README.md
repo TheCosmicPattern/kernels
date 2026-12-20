@@ -1,26 +1,18 @@
-# `kernels` Documentation Index
+# Choose a kernel
 
-Every header in [`../include/`](../include) compiles alone with `-std=c99 -O3 -Wall -Wextra -Werror`. Run `make verify` and `make examples`. The dot product preserves the sum when columns move together. The shard comparison uses rotation precisely because byte positions matter.
+Each computation header compiles independently as C99. The examples require no model files. The CLI and measurement programs additionally use POSIX file access. Run `make verify standalone examples check-tools`; the file-tool checks require standard-library Python.
 
-## 1. Ordered Magnitude & Carry-Calibrated Arithmetic
+| Need | Header and argument | What to check before using it |
+|---|---|---|
+| Read any packed BF16 row directly | [bf16_wind13](bf16_wind13.md) | Every row must span at most 31 exponent steps. Wider rows are refused. A zero among ordinary weights can make a row inapplicable. |
+| Accumulate BF16 × F40 with one final rounding | [exact_dot_f40](exact_dot_f40.md) | Use the checked API and finite inputs. Its 1,536-column limit and binary64 conversion limits differ from the next API. |
+| Merge exact BF16 × binary32 dots across workers | [tier_gemv](tier_gemv.md) | Merge complete sums and counts. A zero product consumes a count; an empty chunk does not. |
+| Find the winning row without every product | [argmax_prescreen](argmax_prescreen.md) | Keep every candidate. Compare survivors before rounding; four scores printed as 1 can have nine different winning sets. |
+| Correct accidental faults without extra bytes | [bf16_secded_inplace](bf16_secded_inplace.md) | Encoding replaces two mantissa bits. Fault guarantees require intact stored codes. The opt-in balanced layout reduces triple miscorrections. |
+| Bracket a changed bit in a byte stream | [mersenne_tess](mersenne_tess.md) | One level guarantees a bracket for one bit at equal lengths. Stacked levels can miss it; equal fingerprints do not establish equal bytes. |
+| Decode selected framed bytes | [epoch_stream](epoch_stream.md) | Keep each frame's original predecessor. Their joint values recover the source byte; deleting the predecessor can change it. |
+| Locate a tensor in a mapped file | [safetensors_locate](safetensors_locate.md) | The bounded scanner checks supported metadata fields and ranges. It is not a complete file validator. |
 
-| Header Doc | What It Solves | Boundary & Key Check |
-| :--- | :--- | :--- |
-| [`bf16_wind13.md`](bf16_wind13.md) | Lossless `bfloat16` row storage (`13.0122` bpw on `SmolLM2-135M`) with `O(1)` random-row access | Exact for exponent span `<= 31`; refuses wider rows with `BF16_WIND13_ERR_SPAN_OVERFLOW` |
-| [`exact_dot_f40.md`](exact_dot_f40.md) | Carry-save integer dot product with sticky tail and certified-rounding early exit | `0.0` drift across all `24` column permutations and `200` octaves down to `2^-133` |
-| [`argmax_prescreen.md`](argmax_prescreen.md) | Skip 47.29% of products in the model run | [Omit different rows](argmax_prescreen.md#what-do-the-missing-rows-tell-us) and try recovering the winners from the ties. |
-| [`tier_gemv.md`](tier_gemv.md) | Certify an early winner or merge complete dot products | [An empty chunk and a zero term](tier_gemv.md#when-does-a-zero-cost-space) have identical sums. Only one still fits at the count limit. |
+The [postmortem](POSTMORTEM.md) retains failed experiments and their consequences, including the distinction between local position and displacement across windows. The [companion-layout proposal](RFC_ROW_MMAP.md) separates implemented row packing from a proposed package and fused consumer.
 
-## 2. Parity, framing and location
-
-| Header Doc | What It Solves | Boundary & Key Check |
-| :--- | :--- | :--- |
-| [`bf16_secded_inplace.md`](bf16_secded_inplace.md) | Correct single faults and flag double faults using two mantissa bits per weight | The balanced format reduces wrong repairs of triples from 31,136 to 20,384 in one protected block. |
-| [`mersenne_tess.md`](mersenne_tess.md) | Bracket a flipped bit, even when the final tail is zero | One level for the single-bit guarantee. Stacked levels can skip the change. |
-| [`epoch_stream.md`](epoch_stream.md) | `1.000×` bijective stream framing with `O(1)` random entry from a 2-byte state | Keeps damage local (1–2 bytes) but does not detect corruption |
-| [`safetensors_locate.md`](safetensors_locate.md) | Zero-JSON, zero-allocation `.safetensors` byte-range locator (`272/272` tensors, ASan/UBSan-clean) | Ignores `"__metadata__"` collisions; returns explicit status on truncated/malformed input |
-
-## 3. Refutations & Upstream Specification
-
-- [`POSTMORTEM.md`](POSTMORTEM.md) — Four failed analogies tested alongside the wins (including `[7,4,3]` mantissa snapping exploding perplexity `188.54 -> 2,254.94` and `16,051.88` on RMSNorm) and the three unported research results.
-- [`RFC_ROW_MMAP.md`](RFC_ROW_MMAP.md) — Companion zero-copy `bf16_wind13` row-mmap layout proposal for `safetensors` / `mlx` with zero breaking changes to the core format.
+[Open investigations](../OPEN_STATEMENTS.md) · [Known corrections](../ERRATA.md) · [Report a result](../OUTSIDE_REPORTS.md)

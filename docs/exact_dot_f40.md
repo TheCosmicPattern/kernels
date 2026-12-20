@@ -2,7 +2,7 @@
 
 One C99 file. It includes `<stddef.h>` and `<stdint.h>` and nothing else, declares no floating-point variable, and contains no multiplication or division of values: every product is a shift, an addition or a table lookup.
 
-This page is for someone deciding whether to drop that one file into their own project. Everything it says about the header's behaviour is a line printed by [`examples/exact_dot_example.c`](../examples/exact_dot_example.c), which `make examples` builds and runs, and which exits non-zero if any line stops holding.
+[`examples/exact_dot_example.c`](../examples/exact_dot_example.c) exercises cancellation, the row-length limit, nonfinite weights and a nine-stage rounding tie. The input representation and conversion limits below are also part of the contract.
 
 ## What it computes
 
@@ -74,7 +74,7 @@ int dot(const uint16_t *w_bf16, const uint32_t *x_f32_bits, size_t k,
 
 ## The edges
 
-Each row is a line of the run above.
+These entry points expect valid arrays and normalized F40 inputs. The checked call validates row length, BF16 finiteness and stage completion. It does not validate arbitrary hand-built F40 exponents or the representability of an extreme result. Finite binary32 inputs and the documented nine-cluster example are the exercised input families. Independent full-range F40 review remains in [the open work](../OPEN_STATEMENTS.md).
 
 | | unchecked `exact_dot_bf16_f40()` | checked `exact_dot_bf16_f40_checked()` |
 | :--- | :--- | :--- |
@@ -98,7 +98,7 @@ Inputs made from `float` values cannot reach nine such clusters by exponent rang
 ```text
   Env 2 (24/24 Permutations)   : 24/24 bit-identical (0.0 order drift)
   Env 2b (+2^24 -2^24 +1 +1)   : exact 2 in 24/24 orders; float32 gives 0 1 2, off by up to 2.0
-  Env 4 (Live K=576 Row)       : stages = 1, reversed and shuffled bit-exact = YES, YES (73.0 us)
+  Env 4 (Input K=576 Row)      : stages = 1, reversed and shuffled bit-exact = YES, YES (73.0 us)
 ```
 
 The front page's "FP32 drifts up to 2.0" is the `Env 2b` line. Until 2026-12-02 nothing in the repository printed it, and this page said the long row was shuffled where the program only reversed it; both are now what the program does.

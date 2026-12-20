@@ -1,8 +1,7 @@
 /*
  * safetensors_locate.h -- Locate a tensor's exact byte range, dtype and shape
  *                         inside a .safetensors buffer, with no JSON library,
- *                         no allocation, no mutation and no out-of-bounds read
- *                         on any input (C99, <stddef.h> and <stdint.h> only).
+ *                         no allocation or mutation. C99, stddef.h/stdint.h.
  *
  * The format:
  *   A .safetensors file is an 8-byte little-endian header length N, then N
@@ -19,8 +18,13 @@
  *       occurs as a string VALUE (for example inside "__metadata__") is not
  *       mistaken for the tensor (examples/safetensors_locate_example.c shows a
  *       naive substring scan returning the wrong offset where this does not);
- *     - every read is bounded by the buffer length, so a truncated or malformed
- *       file returns a status and never reads a byte past the buffer.
+ *     - scans are bounded by the supplied buffer length; required tensor
+ *       fields, shape products and byte ranges are checked.
+ *
+ * This is not a complete JSON/file validator. Escaped names compare as raw
+ * bytes rather than decoded Unicode. Unknown fields are skipped and unknown
+ * dtypes have no element-size check. Callers needing those properties must
+ * validate them separately. See docs/safetensors_locate.md.
  *
  * It reads the buffer where it lies (an mmap is ideal): it never copies it,
  * never writes it, and needs no terminating NUL.
@@ -50,7 +54,8 @@ typedef enum {
     ST_NOT_FOUND     = 4, /* no top-level key equal to the name (also: no more)    */
     ST_ERR_MALFORMED = 5, /* the JSON is not well formed, or shape/dtype/offsets   */
                           /*   are inconsistent with the declared byte range       */
-    ST_ERR_BOUNDS    = 6  /* data_offsets fall outside the tensor-data region      */
+    ST_ERR_BOUNDS    = 6, /* data_offsets fall outside the tensor-data region      */
+    ST_ERR_RANK      = 7  /* shape does not fit the configured ST_MAX_RANK        */
 } st_status_t;
 
 typedef enum {
@@ -70,7 +75,7 @@ typedef struct {
     size_t      dtype_len;
     const char *name;       /* the tensor name, pointing into buf; NOT NUL-terminated */
     size_t      name_len;
-    unsigned    rank;       /* number of dimensions, up to ST_MAX_RANK               */
+    unsigned    rank;       /* exact number of dimensions, up to ST_MAX_RANK         */
     uint64_t    shape[ST_MAX_RANK];
 } st_tensor;
 
@@ -131,7 +136,7 @@ static inline void st__ws(const uint8_t **pp, const uint8_t *end) {
 
 /* Parse a JSON string beginning at *pp (which must point at '"'). On success
  * sets (*s, *n) to the unescaped-span start and byte length (escapes are kept
- * as written; safetensors names and dtypes contain none), advances *pp past the
+ * as written), advances *pp past the
  * closing quote, and returns 1. Returns 0 (and leaves *pp) on any malformation
  * or if the string runs past end. */
 static inline int st__str(const uint8_t **pp, const uint8_t *end,
@@ -142,9 +147,10 @@ static inline int st__str(const uint8_t **pp, const uint8_t *end,
     const uint8_t *start = p;
     while (p < end && *p != '"') {
         if (*p == '\\') {        /* skip an escape pair, bounded */
+            if (end - p < 2) return 0;
             p += 2;
-            if (p > end) return 0;
         } else {
+            if (*p < 0x20u) return 0;
             ++p;
         }
     }
@@ -162,6 +168,7 @@ static inline int st__u64(const uint8_t **pp, const uint8_t *end, uint64_t *out)
     if (p >= end || *p < '0' || *p > '9') return 0;
     uint64_t v = 0u;
     int any = 0;
+    if (*p == '0' && end - p > 1 && p[1] >= '0' && p[1] <= '9') return 0;
     while (p < end && *p >= '0' && *p <= '9') {
         uint64_t d = (uint64_t)(*p - '0');
         if (v > (UINT64_MAX - d) / 10u) return 0; /* overflow */
@@ -259,7 +266,7 @@ static inline st_status_t st__tensor_object(const uint8_t **pp, const uint8_t *e
     out->rank = 0u;
     for (unsigned i = 0u; i < ST_MAX_RANK; ++i) out->shape[i] = 0u;
 
-    int have_offsets = 0, have_shape = 0;
+    int have_offsets = 0, have_shape = 0, have_dtype = 0;
     uint64_t off0 = 0u, off1 = 0u;
     unsigned shape_count = 0u;
 
@@ -275,16 +282,19 @@ static inline st_status_t st__tensor_object(const uint8_t **pp, const uint8_t *e
         st__ws(&p, end);
 
         if (klen == 5u && st__eq(key, "dtype", 5u)) {
+            if (have_dtype++) return ST_ERR_MALFORMED;
             const char *s; size_t n;
             if (!st__str(&p, end, &s, &n)) return ST_ERR_MALFORMED;
             out->dtype_str = s;
             out->dtype_len = n;
             out->dtype = st__dtype_of(s, n);
         } else if (klen == 5u && st__eq(key, "shape", 5u)) {
+            if (have_shape) return ST_ERR_MALFORMED;
             if (!st__uint_array(&p, end, out->shape, ST_MAX_RANK, &shape_count))
                 return ST_ERR_MALFORMED;
             have_shape = 1;
         } else if (klen == 12u && st__eq(key, "data_offsets", 12u)) {
+            if (have_offsets) return ST_ERR_MALFORMED;
             uint64_t ends[2]; unsigned c = 0u;
             if (!st__uint_array(&p, end, ends, 2u, &c) || c != 2u)
                 return ST_ERR_MALFORMED;
@@ -302,25 +312,28 @@ static inline st_status_t st__tensor_object(const uint8_t **pp, const uint8_t *e
         return ST_ERR_MALFORMED;
     }
 
-    if (!have_offsets) return ST_ERR_MALFORMED;
+    if (!have_offsets || !have_dtype || !have_shape) return ST_ERR_MALFORMED;
     if (off0 > off1 || off1 > data_len) return ST_ERR_BOUNDS;
 
-    out->rank = (shape_count <= ST_MAX_RANK) ? shape_count : ST_MAX_RANK;
+    if (shape_count > ST_MAX_RANK) return ST_ERR_RANK;
+    out->rank = shape_count;
 
     /* When the dtype is known and the whole shape fit, the declared byte span
      * must equal the element count times the element size. */
     size_t dsz = st_dtype_size(out->dtype);
     if (have_shape && dsz != 0u && shape_count <= ST_MAX_RANK) {
         uint64_t elems = 1u;
-        int overflow = 0;
+        int empty = 0;
+        for (unsigned i = 0u; i < shape_count; ++i)
+            if (!out->shape[i]) empty = 1;
+        if (empty) elems = 0;
         for (unsigned i = 0u; i < shape_count; ++i) {
-            if (out->shape[i] != 0u && elems > UINT64_MAX / out->shape[i]) { overflow = 1; break; }
+            if (empty) break;
+            if (elems > UINT64_MAX / out->shape[i]) return ST_ERR_MALFORMED;
             elems *= out->shape[i];
         }
-        if (!overflow) {
-            if (elems > UINT64_MAX / (uint64_t)dsz) return ST_ERR_MALFORMED;
-            if (elems * (uint64_t)dsz != off1 - off0) return ST_ERR_MALFORMED;
-        }
+        if (elems > UINT64_MAX / (uint64_t)dsz) return ST_ERR_MALFORMED;
+        if (elems * (uint64_t)dsz != off1 - off0) return ST_ERR_MALFORMED;
     }
 
     out->begin = data_base + off0;
@@ -354,15 +367,24 @@ static inline st_status_t st__walk(const uint8_t *buf, size_t len,
         if (p >= meta_end || *p != '{') return ST_ERR_MALFORMED;
         ++p;
     } else {
-        if (start > (size_t)(8u + hlen)) return ST_ERR_MALFORMED;
+        if (start < 9u || start > (size_t)(8u + hlen)) return ST_ERR_MALFORMED;
         p = buf + start;      /* just past the previous value: ws / ',' / '}' */
     }
 
+    int separator = start != 0u;
     for (;;) {
         st__ws(&p, meta_end);
         if (p >= meta_end) return ST_ERR_MALFORMED;
-        if (*p == '}') return ST_NOT_FOUND;   /* end of object */
-        if (*p == ',') { ++p; st__ws(&p, meta_end); }
+        if (*p == '}') {
+            ++p;
+            st__ws(&p, meta_end);
+            return p == meta_end ? ST_NOT_FOUND : ST_ERR_MALFORMED;
+        }
+        if (separator) {
+            if (*p != ',') return ST_ERR_MALFORMED;
+            ++p;
+            st__ws(&p, meta_end);
+        }
         if (p >= meta_end) return ST_ERR_MALFORMED;
 
         const char *key; size_t klen;
@@ -388,6 +410,7 @@ static inline st_status_t st__walk(const uint8_t *buf, size_t len,
             return s;
         }
         if (!st__skip_value(&p, meta_end)) return ST_ERR_MALFORMED;
+        separator = 1;
     }
 }
 
