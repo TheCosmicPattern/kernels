@@ -1,7 +1,8 @@
 /*
  * argmax_prescreen_example.c -- the smallest program that uses
  * argmax_prescreen.h, with tier_gemv.h to compare unrounded scores, and the
- * run behind every line of docs/argmax_prescreen.md.
+ * synthetic checks in docs/argmax_prescreen.md. The model measurements use
+ * tools/measure_argmax.c.
  *
  *   cc -std=c99 -O2 -Wall -Wextra -Werror -Iinclude -o argmax_prescreen_example \
  *      examples/argmax_prescreen_example.c && ./argmax_prescreen_example
@@ -135,6 +136,7 @@ static int check_omissions(void) {
     };
     unsigned cases = 0, equal_cases = 0, seen[4][4][16][16] = {0};
     unsigned full[4][4][16][16] = {0}, ambiguous[4][4] = {0};
+    unsigned shared_winners[16] = {0};
     for (int i = -2; i <= 2; ++i) for (int j = -2; j <= 2; ++j) {
         unsigned result[16] = {0};
         int small = i >= -1 && i <= 1 && j >= -1 && j <= 1;
@@ -160,6 +162,7 @@ static int check_omissions(void) {
             }
         }
         unsigned omit[4] = {result[14], result[13], result[11], result[7]};
+        if (small) shared_winners[result[15]] = 1;
         if (j == -2 && (i == -1 || i == 1) &&
             (omit[0] != 2 || omit[1] != 1 || result[15] != (i > 0 ? 2u : 1u))) return 0;
         for (unsigned a = 0; a < 4; ++a) for (unsigned b = a+1; b < 4; ++b) {
@@ -176,6 +179,25 @@ static int check_omissions(void) {
     }
     for (unsigned a = 0; a < 4; ++a) for (unsigned b = a+1; b < 4; ++b)
         if (ambiguous[a][b] != ((a ^ b) != 3u)) return 0;
+    /* Release the shared equation D = B+C, retaining the same four ranges. */
+    unsigned independent_winners[16] = {0};
+    for (int b = -1; b <= 1; ++b) for (int c = -1; c <= 1; ++c)
+        for (int d = -2; d <= 2; ++d) {
+            int score[4] = {0, b, c, d}, best = 0;
+            unsigned mask = 0;
+            for (unsigned r = 1; r < 4; ++r)
+                if (score[r] > best) best = score[r];
+            for (unsigned r = 0; r < 4; ++r)
+                if (score[r] == best) mask |= 1u << r;
+            independent_winners[mask] = 1;
+        }
+    for (unsigned mask = 1; mask < 16; ++mask) {
+        /* The diagonals are AD (1001) and BC (0110). A shared-input
+         * maximum containing either diagonal must contain every corner. */
+        int diagonal = (mask & 9u) == 9u || (mask & 6u) == 6u;
+        if (!independent_winners[mask] || shared_winners[mask] != (unsigned)(!diagonal || mask == 15))
+            return 0;
+    }
     return cases == 9600 && equal_cases == 3456;
 }
 

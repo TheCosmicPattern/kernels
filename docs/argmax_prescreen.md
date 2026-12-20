@@ -59,6 +59,10 @@ Necessity is the actual equality among winners and strict inequality for all oth
 
 The screen's dot-product intervals are generally **not** independent: all rows share the same remaining input. The above family is therefore an outer possibility family until the common-input relations are imposed. Even two rows with intervals $[0,1]$ can be forced to tie when their actual linear forms coincide. This is why an interval admitting a winner is not a witness of a realizable winning input. Compare the [common-answer criterion](https://github.com/TheCosmicPattern/axioms/blob/main/axioms/residual_closure.md#when-does-a-common-answer-exist-without-a-common-description).
 
+For the four rows in the worked example with $i,j$ in $\{-1,0,1\}$, the score offsets have ranges $[0,0],[-1,1],[-1,1],[-2,2]$. With independent scores, **all 15 nonempty winning sets occur**. If A wins, put its fellow winners at zero and the other scores below zero. If A loses, put the winners at one and the other scores at zero.
+
+With one shared input there are **nine** winning sets. The offsets satisfy $A+D=B+C$. If A and D both attain the maximum, their sum is twice that maximum. B and C must both attain it too. The same argument applies with the diagonals exchanged. This excludes exactly the two diagonal ties and all four three-way ties. The four single winners, four edge ties and the all-row tie are realized by the nine sign patterns above. The C example compares the actual winning labels for every subset with the alternatives admitted by independent scores.
+
 ## Try it
 
 ```bash
