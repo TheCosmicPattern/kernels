@@ -70,6 +70,8 @@ cc -std=c99 -O3 -Wall -Wextra -Werror -Iinclude -o measure_tier_gemv tools/measu
 ./measure_tier_gemv model.safetensors hidden.f32
 ```
 
+An optional third argument sets the minimum number of tiers before screening for an early finish. The default is three. Zero permits the first check after the first active tier. A count above the available tiers keeps the full evaluation.
+
 ## Edges
 
 | Edge | Behaviour |

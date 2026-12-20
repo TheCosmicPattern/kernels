@@ -106,6 +106,8 @@ cc -std=c99 -O2 -Wall -Wextra -Werror -Iinclude -o measure_argmax tools/measure_
 ./measure_argmax "$MODEL_DIR/model.safetensors" hidden.f32
 ```
 
+To choose the two screening widths, append both counts with `1 <= k1 < k2 < D`, where `D` is the matrix width. The final `--no-full` option skips the independent all-row comparison. The default performs it.
+
 ```text
 matrix 49152 x 576, 256 inputs, k1 = 253, k2 = 386
 rows kept: 18298.5 after stage 1, 281.14 after stage 2, 1.000 after stage 3 on average (at most 1), sole survivors need no extra dot

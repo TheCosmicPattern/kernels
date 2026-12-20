@@ -57,6 +57,18 @@ class FileTools(unittest.TestCase):
                 self.assertIn("2 x 3", self.run_tool(tool, self.model, self.inputs))
         self.assertIn("2 x 3", self.run_tool("bf16wind", "verify", self.model))
 
+    def test_measurement_arguments(self):
+        args = (self.model, self.inputs)
+        for options in (("1",), ("1junk", "2"), ("1", "2", "extra"), ("--unknown",)):
+            self.assertIn("usage:", self.run_tool("measure_argmax", *args, *options, success=False))
+        for options in (("0", "2"), ("2", "1"), ("1", "3")):
+            self.assertIn("matrix width (3)", self.run_tool("measure_argmax", *args, *options, success=False))
+        self.assertIn("2 of 2", self.run_tool("measure_argmax", *args, "+1", "2"))
+        self.assertNotIn("answers equal", self.run_tool("measure_argmax", *args, "1", "2", "--no-full"))
+        for options in (("",), ("3oops",), ("-1",), ("9"*40,), ("3", "extra")):
+            self.assertIn("usage:", self.run_tool("measure_tier_gemv", *args, *options, success=False))
+        self.assertIn("min_tiers=0", self.run_tool("measure_tier_gemv", *args, "0"))
+
     def test_mixed_row_compression_report(self):
         header = {"weights": {"dtype": "BF16", "shape": [3, 8], "data_offsets": [0, 48]}}
         for middle, size, layout in (

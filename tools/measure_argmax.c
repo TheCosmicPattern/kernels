@@ -24,13 +24,26 @@
 #include "../src/tensor_file.h"
 
 int main(int argc, char **argv) {
-    if (argc < 3) { fprintf(stderr, "usage: %s model.safetensors hidden.f32 [k1 k2] [--no-full]\n", argv[0]); return 2; }
     int full_check = !(argc > 3 && strcmp(argv[argc - 1], "--no-full") == 0);
+    int positional = argc - (full_check ? 0 : 1);
+    size_t k1 = 0, k2 = 0;
+    if ((positional != 3 && positional != 5) ||
+        (positional == 5 && (!kernel_count_arg(argv[3], &k1) || !kernel_count_arg(argv[4], &k2)))) {
+        fprintf(stderr, "usage: %s model.safetensors hidden.f32 [k1 k2] [--no-full]\n", argv[0]);
+        return 2;
+    }
     size_t V = 0, D = 0;
     uint16_t *W = kernel_load_matrix(argv[1], &V, &D);
     if (!W) { fprintf(stderr, "no bfloat16 lm_head.weight or model.embed_tokens.weight in %s\n", argv[1]); return 1; }
-    size_t k1 = (D * 44 + 50) / 100, k2 = (D * 67 + 50) / 100;
-    if (argc >= 5 && argv[3][0] != '-') { k1 = (size_t)strtoul(argv[3], NULL, 10); k2 = (size_t)strtoul(argv[4], NULL, 10); }
+    if (positional == 3) {
+        k1 = (D / 100) * 44 + ((D % 100) * 44 + 50) / 100;
+        k2 = (D / 100) * 67 + ((D % 100) * 67 + 50) / 100;
+    }
+    if (!k1 || k1 >= k2 || k2 >= D) {
+        fprintf(stderr, "screening requires 1 <= k1 < k2 < matrix width (%zu)\n", D);
+        free(W);
+        return 2;
+    }
 
     size_t Q = 0;
     uint32_t *raw = kernel_load_inputs(argv[2],D,&Q);
