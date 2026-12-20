@@ -9,12 +9,12 @@ Standard library only. It reads the 2D bfloat16 tensors of the files, as
   - the winding's size: one byte per row plus 13 bits per weight, rounded up
     to a byte per row; a row whose exponents span more than 31 is counted at
     its raw size, since the format does not hold it;
-  - zlib at level 9 and lzma at its default preset, each over all the tensors'
-    bytes joined in file order, as an archive would hold them.
+  - zlib at level 9 and lzma at its default preset, over the same tensors
+    concatenated in command-line shard order and JSON header order within each shard.
 
 These compressed streams have no row index. This script compares size.
-The winding has a fixed stride within each tensor. An archive with separately
-indexed compressed blocks would have a different access and storage cost.
+A fully packable tensor has a fixed row stride. For mixed rows, the reported
+total counts payload bytes only. It includes no format tags or row index.
 """
 import json
 import lzma
@@ -61,14 +61,19 @@ def tensors(path):
             yield name, rows, cols, data
 
 
-def wind13_bytes(data, rows, cols):
+def wind13_storage(data, rows, cols):
     stride = 1 + (13 * cols + 7) // 8
-    total = 0
+    raw_rows = 0
     for r in range(rows):
         row = memoryview(data)[2*r*cols:2*(r+1)*cols]
         exps = [(w >> 7) & 0xFF for (w,) in struct.iter_unpack("<H", row)]
-        total += stride if not exps or max(exps) - min(exps) <= 31 else 2 * cols
-    return total
+        if exps and max(exps) - min(exps) > 31:
+            raw_rows += 1
+    return (rows - raw_rows) * stride + raw_rows * 2 * cols, raw_rows
+
+
+def wind13_bytes(data, rows, cols):
+    return wind13_storage(data, rows, cols)[0]
 
 
 def main(argv):
@@ -77,13 +82,16 @@ def main(argv):
         return 2
     weights = 0
     wind = 0
+    raw_rows = 0
     joined = bytearray()
     count = 0
     for path in argv:
         for _name, rows, cols, data in tensors(path):
             count += 1
             weights += rows * cols
-            wind += wind13_bytes(data, rows, cols)
+            payload, refused = wind13_storage(data, rows, cols)
+            wind += payload
+            raw_rows += refused
             joined += data
     if not weights:
         print("no 2D bfloat16 tensors found")
@@ -92,7 +100,9 @@ def main(argv):
     x = len(lzma.compress(bytes(joined)))
     bpw = lambda n: 8.0 * n / weights
     print(f"2D bfloat16 tensors: {count}, {weights:,} weights, {len(joined):,} bytes raw (16.0000 bits per weight)")
-    print(f"  bf16_wind13 : {wind:>13,} bytes  {bpw(wind):.4f} bits per weight  row r at r x stride")
+    layout = (f"{raw_rows} row(s) counted raw; excludes tags and index"
+              if raw_rows else "all rows fit; fixed stride within each tensor")
+    print(f"  bf16_wind13 : {wind:>13,} bytes  {bpw(wind):.4f} bits per weight  {layout}")
     print(f"  zlib -9     : {z:>13,} bytes  {bpw(z):.4f} bits per weight  sequential only")
     print(f"  lzma        : {x:>13,} bytes  {bpw(x):.4f} bits per weight  sequential only")
     return 0

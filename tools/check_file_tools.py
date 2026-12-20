@@ -57,6 +57,23 @@ class FileTools(unittest.TestCase):
                 self.assertIn("2 x 3", self.run_tool(tool, self.model, self.inputs))
         self.assertIn("2 x 3", self.run_tool("bf16wind", "verify", self.model))
 
+    def test_mixed_row_compression_report(self):
+        header = {"weights": {"dtype": "BF16", "shape": [3, 8], "data_offsets": [0, 48]}}
+        for middle, size, layout in (
+            ([0x3F80] * 8, 42, "all rows fit; fixed stride"),
+            ([0, 0x3F80] * 4, 44, "1 row(s) counted raw; excludes tags and index"),
+        ):
+            with self.subTest(layout=layout):
+                words = [0x3F80] * 8 + middle + [0xBF80] * 8
+                tensor_file(self.model, header, struct.pack("<24H", *words))
+                output = subprocess.check_output(
+                    [sys.executable, str(ROOT / "tools/compare_compressors.py"), str(self.model)],
+                    text=True,
+                )
+                line = next(line for line in output.splitlines() if "bf16_wind13" in line)
+                self.assertIn(f"{size} bytes", line)
+                self.assertIn(layout, line)
+
     def test_incomplete_input_is_refused(self):
         self.inputs.write_bytes(self.inputs.read_bytes() + b"x")
         for tool in ("measure_argmax", "measure_tier_gemv"):

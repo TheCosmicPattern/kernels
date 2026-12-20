@@ -109,6 +109,8 @@ On `Qwen3-0.6B` 4-bit, whose bfloat16 tensors are the quantization scales and bi
 
 [`tools/compare_compressors.py`](../tools/compare_compressors.py) compares the same tensors under the winding, `zlib -9` and `lzma`. On `SmolLM2-135M-Instruct` (2026-12-02), the sizes were `13.0122`, `12.7084` and `11.3380` bits per weight. These are measurements of those tensors. The two compressed streams are smaller and have no row index in this experiment. A matrix with scattered exact zeros can have many rows that do not fit the winding.
 
+For example, eight weights take 14 bytes packed or 16 bytes raw. If the middle of three such rows is refused, the comparison counts 14 + 16 + 14 = 44 payload bytes. A mixed layout placed in that order would start the third row at byte 30. Using the packed stride alone would give 28. The comparison reports how many rows were counted raw; a format for storing those rows would also have to identify them.
+
 ## Where this is meant to go
 
 [`docs/RFC_ROW_MMAP.md`](RFC_ROW_MMAP.md) proposes a companion file layout built on this header, beside the existing tensor format and with no change to it. The package that proposal describes does not exist yet; this header and the `bf16wind` program in `src/` are what there is to run.
