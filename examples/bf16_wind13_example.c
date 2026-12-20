@@ -1,5 +1,5 @@
 /*
- * bf16_wind13_example.c -- the smallest program that uses bf16_wind13.h.
+ * bf16_wind13_example.c -- exercise row storage, direct access and accumulation.
  *
  *   cc -std=c99 -O2 -Wall -Wextra -Werror -Iinclude -o bf16_wind13_example \
  *      examples/bf16_wind13_example.c && ./bf16_wind13_example
@@ -142,7 +142,7 @@ int main(void) {
     static uint8_t apacked[1 + (13 * K + 7) / 8];
     static uint64_t q[K];
     for (int j = 0; j < K; ++j) {
-        q[j] = 1u + (next() & 0xFFFFFu);                 /* below 2^20: no bucket can wrap */
+        q[j] = 1u + (next() & 0xFFFFFu);                 /* at most 2^20: no bucket can wrap */
         uint64_t cur = q[j] << 7;
         for (int m = 0; m < 128; ++m) { lut[(size_t)j * 128 + (size_t)m] = cur; cur += q[j]; }
         act[j] = (uint8_t)(next() & 1u);
@@ -161,7 +161,10 @@ int main(void) {
         }
         if (bf16_wind13_pack_row(arow, K, apacked, sizeof apacked, NULL) != BF16_WIND13_OK) continue;
         uint64_t bk[128] = {0}, want[64] = {0}, naive[64] = {0};
-        bf16_wind13_accum_csa64(apacked, sizeof apacked, K, lut, act, bk);
+        if (bf16_wind13_accum_csa64(apacked, sizeof apacked, K, lut, act, bk) != BF16_WIND13_OK) {
+            fprintf(stderr, "Accumulator refused packed row %d.\n", r);
+            return 1;
+        }
         unsigned lo = apacked[0];
         for (int j = 0; j < K; ++j) {
             unsigned e = (arow[j] >> 7) & 0xFFu, m = arow[j] & 0x7Fu;
