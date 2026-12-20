@@ -115,10 +115,19 @@ class FileTools(unittest.TestCase):
                 self.run_tool("bf16wind", "inspect", self.model, success=False)
 
     def test_empty_dimension(self):
-        tensor_file(self.model, {"empty": {
-            "dtype": "BF16", "shape": [3, 0], "data_offsets": [0, 0]}})
-        self.assertIn("3, of 0 weights", self.run_tool("bf16wind", "inspect", self.model))
-        self.run_tool("measure_safetensors_locate", self.model)
+        for shape in ([3, 0], [0, 3]):
+            with self.subTest(shape=shape):
+                tensor_file(self.model, {"empty": {
+                    "dtype": "BF16", "shape": shape, "data_offsets": [0, 0]}})
+                report = self.run_tool("bf16wind", "inspect", self.model)
+                self.assertIn(f"{shape[0]}, of 0 weights", report)
+                self.assertIn(f"0 / {shape[0]} (bits per weight undefined", report)
+                self.run_tool("measure_safetensors_locate", self.model)
+                comparison = subprocess.check_output(
+                    [sys.executable, str(ROOT / "tools/compare_compressors.py"), str(self.model)], text=True)
+                self.assertIn("2D bfloat16 tensors: 1, 0 weights", comparison)
+                winding = next(line for line in comparison.splitlines() if "bf16_wind13" in line)
+                self.assertIn(f"{shape[0]} bytes  bits per weight undefined", winding)
 
     def test_only_missing_default_permits_generated_weights(self):
         self.assertIn("deterministic fallback", self.run_tool("bf16wind", "verify"))

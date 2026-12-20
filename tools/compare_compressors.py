@@ -62,6 +62,8 @@ def tensors(path):
 
 
 def wind13_storage(data, rows, cols):
+    if cols == 0:
+        return rows, 0  # One base byte for each zero-width row.
     stride = 1 + (13 * cols + 7) // 8
     raw_rows = 0
     for r in range(rows):
@@ -93,18 +95,20 @@ def main(argv):
             wind += payload
             raw_rows += refused
             joined += data
-    if not weights:
+    if not count:
         print("no 2D bfloat16 tensors found")
         return 1
     z = len(zlib.compress(bytes(joined), 9))
     x = len(lzma.compress(bytes(joined)))
-    bpw = lambda n: 8.0 * n / weights
-    print(f"2D bfloat16 tensors: {count}, {weights:,} weights, {len(joined):,} bytes raw (16.0000 bits per weight)")
+    def rate(n):
+        return f"{8 * n / weights:.4f} bits per weight" if weights else "bits per weight undefined: no weights"
+
+    print(f"2D bfloat16 tensors: {count}, {weights:,} weights, {len(joined):,} bytes raw ({rate(len(joined))})")
     layout = (f"{raw_rows} row(s) counted raw; excludes tags and index"
               if raw_rows else "all rows fit; fixed stride within each tensor")
-    print(f"  bf16_wind13 : {wind:>13,} bytes  {bpw(wind):.4f} bits per weight  {layout}")
-    print(f"  zlib -9     : {z:>13,} bytes  {bpw(z):.4f} bits per weight  sequential only")
-    print(f"  lzma        : {x:>13,} bytes  {bpw(x):.4f} bits per weight  sequential only")
+    print(f"  bf16_wind13 : {wind:>13,} bytes  {rate(wind)}  {layout}")
+    print(f"  zlib -9     : {z:>13,} bytes  {rate(z)}  sequential only")
+    print(f"  lzma        : {x:>13,} bytes  {rate(x)}  sequential only")
     return 0
 
 

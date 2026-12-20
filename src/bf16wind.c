@@ -524,8 +524,11 @@ static int inspect_main(int nfiles, char **files) {
     printf("widest row span     : %u\n", t.widest);
     const char *size_label = t.over ? "bytes raw / estimated payload (packed rows plus raw rows)"
                                     : "bytes raw / packed  ";
-    printf("%s: %llu / %llu (%.4f bits per weight)\n", size_label, t.raw_bytes, t.packed_bytes,
-           t.weights ? 8.0 * (double)t.packed_bytes / (double)t.weights : 0.0);
+    printf("%s: %llu / %llu", size_label, t.raw_bytes, t.packed_bytes);
+    if (t.weights)
+        printf(" (%.4f bits per weight)\n", 8.0 * (double)t.packed_bytes / (double)t.weights);
+    else
+        puts(" (bits per weight undefined: no weights)");
     printf("bit errors          : %llu after pack and unpack of every row that fits\n", t.bit_errors);
     printf("row spans           :");
     for (unsigned s = 0u; s < 256u; ++s) if (t.span_hist[s]) printf(" %u:%llu", s, t.span_hist[s]);
