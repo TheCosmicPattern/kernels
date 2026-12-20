@@ -43,6 +43,17 @@ int main(void) {
     static uint8_t packed[ROWS * (1 + (13 * K + 7) / 8)];
     const size_t stride = bf16_wind13_row_bytes(K);
     int ok = 1;
+    /* Offset 31 and zero mantissa already encode powers of two of either
+       sign. Three descriptors need five bytes plus the base. */
+    {
+        const uint16_t edge[] = {100u<<7, 131u<<7, 0x8000u | (131u<<7)};
+        uint8_t frame[6];
+        size_t written = 0;
+        if (bf16_wind13_pack_row(edge, 3, frame, sizeof frame, &written) != BF16_WIND13_OK ||
+            written != sizeof frame || frame[0] != 100 ||
+            bf16_wind13_unpack_row(frame, written, 3, back) != BF16_WIND13_OK ||
+            memcmp(edge, back, sizeof edge) != 0) return 1;
+    }
     int sizes = bf16_wind13_row_bytes(SIZE_MAX) == 0;
     for (size_t k = 0; k < 4096; ++k)
         sizes &= bf16_wind13_row_bytes(k) == 1 + (13*k+7)/8;
@@ -93,7 +104,7 @@ int main(void) {
     static uint16_t odd[K], odd_back[K];
     int odd_ok = 1;
     for (int pass = 0; pass < 2; ++pass) {
-        uint16_t expo = pass ? 0x0000u : 0x7F80u;     /* exponent field 0, then 255 */
+        uint16_t expo = pass ? 0x0000u : 0x7F80u;     /* exponent field 255, then 0 */
         for (int j = 0; j < K; ++j) odd[j] = (uint16_t)(expo | (j & 0x7F) | ((j & 1) << 15));
         odd_ok = odd_ok && bf16_wind13_pack_row(odd, K, out, sizeof out, NULL) == BF16_WIND13_OK
               && bf16_wind13_unpack_row(out, sizeof out, K, odd_back) == BF16_WIND13_OK
@@ -102,6 +113,22 @@ int main(void) {
     printf("a row of infinities and NaNs, and a row of zeros and subnormals: %s\n",
            odd_ok ? "each read back bit for bit" : "MISMATCH");
     if (!odd_ok) ok = 0;
+
+    /* Same signed zeros and mantissas, one step across the five-bit limit. */
+    uint16_t boundary[] = {0x0000u, 0x8000u, 31u << 7};
+    uint8_t frame[6], saved_frame[6];
+    uint16_t decoded[3];
+    int fits = bf16_wind13_pack_row(boundary, 3, frame, sizeof frame, NULL) == BF16_WIND13_OK
+            && bf16_wind13_unpack_row(frame, sizeof frame, 3, decoded) == BF16_WIND13_OK
+            && memcmp(decoded, boundary, sizeof boundary) == 0;
+    memset(frame, 0xA5, sizeof frame);
+    memcpy(saved_frame, frame, sizeof frame);
+    boundary[2] = 32u << 7;
+    int refused = bf16_wind13_pack_row(boundary, 3, frame, sizeof frame, NULL) == BF16_WIND13_ERR_SPAN_OVERFLOW
+               && memcmp(frame, saved_frame, sizeof frame) == 0;
+    printf("signed zeros beside a normal: %s\n", fits && refused
+           ? "exponent 31 round-trips, exponent 32 is refused before writing" : "MISMATCH");
+    if (!fits || !refused) ok = 0;
 
     /* The 1 KiB accumulator: a packed row added into 32 relative exponents x 2
      * sign faces of carry-save pairs, without unpacking. Each bucket's two words

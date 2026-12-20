@@ -10,7 +10,7 @@ A bfloat16 weight is 16 bits: 1 sign, 8 exponent, 7 mantissa. Within one row of 
 
 - **Lossless.** Unpacking returns the original 16 bits of every weight.
 - **Fixed size per row.** A row of `K` weights takes `1 + ceil(13K / 8)` bytes, so row `r` starts at `r` times that. No preceding row needs decoding. Indexed compressed blocks offer another access trade-off; this repository's zlib and lzma comparison uses unindexed streams.
-- **3 bits saved per weight**, less one byte per row: 18.7% smaller for a 576-column row.
+- **Stored size.** The row uses one header byte and rounds its 13-bit payload up to a whole byte. For 576 weights this is 937 bytes versus 1,152 raw, a saving of 18.7%. For three weights both forms take six bytes.
 
 ## Try it
 
@@ -33,6 +33,7 @@ row 2 read at byte offset 1874 without reading rows 0 and 1: every bit identical
 row with one exact zero: exponent span 127, packer returned 1 (span overflow), output untouched
 buffers one byte short: refused by pack and by unpack
 a row of infinities and NaNs, and a row of zeros and subnormals: each read back bit for bit
+signed zeros beside a normal: exponent 31 round-trips, exponent 32 is refused before writing
 the 1 KiB accumulator: 65 of 65 rows (the last of zeros, subnormals and small normals) give all 64 bucket sums exactly
   reading exponent field 0 with an implicit leading one would change that last row's sums: it would
 PASS  packed rows read back bit for bit; an unpackable row is refused whole.
@@ -55,12 +56,22 @@ bf16_wind13_unpack_row(file + r * stride, stride, K, out);   /* row r, directly 
 
 ## What to know before relying on it
 
+Offset 31 with mantissa zero already means an ordinary power of two
+when the base is 100. Both signs round-trip in the example. A sparse
+variant reserving these words for signed zeros must identify its format
+out of band, limit nonzero spans to 30 or escape collisions, and specify
+the all-zero row and the treatment of subnormals. Keep the row stride
+and random-access contract explicit. For eight weights the payload is
+13 bytes. A shuffle mask applied after a 16-byte load cannot authorize
+reading three bytes past a row. Copy only available bytes into a padded
+local vector or use a bounded load, including for the final partial group.
+
 The caller supplies valid arrays and checks the returned status before using output.
 
 | | what the header does | what that asks of the caller |
 | :--- | :--- | :--- |
 | **A row that does not fit** | If a row's exponents span more than 31, `bf16_wind13_pack_row()` returns `BF16_WIND13_ERR_SPAN_OVERFLOW` **and writes nothing**. It never truncates a weight to make it fit. | Check the return value. The header has no second encoding for such a row. The companion proposal's answer is to leave any tensor that has one in its original form. |
-| **An exact zero** | `+0` and `-0` have exponent field 0. A row that holds one beside ordinary weights therefore spans far more than 31 and **is refused**, as the example shows. A row that is zero throughout fits. | Expect this for pruned or masked matrices. Measure before choosing the format. |
+| **An exact zero** | Both signed zeros have exponent field 0. A nonempty row containing either one fits exactly when its largest exponent field is at most 31. The example changes that field from 31 to 32 with the same signed zeros. | Measure masked and pruned rows too. For an accepted row both zero signs survive unpacking. |
 | **Subnormals, infinities, NaN** | No special case. Each is a sign, an exponent field and a mantissa like any other weight, and counts toward the row's span. | Nothing, beyond the row fitting. |
 | **Buffer sizes** | Packing and unpacking both return `BF16_WIND13_ERR_BUF_TOO_SMALL` if the buffer is shorter than `bf16_wind13_row_bytes(K)`. | Size buffers with that function. |
 | **Size overflow** | `bf16_wind13_row_bytes(K)` returns zero if the exact stride is unrepresentable. Packing, unpacking and accumulation refuse unrepresentable array sizes. | Check for zero before allocating or multiplying by a row count. |
