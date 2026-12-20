@@ -74,6 +74,30 @@ int dot(const uint16_t *w_bf16, const uint32_t *x_f32_bits, size_t k,
 
 ## The edges
 
+**Can workers merge just their final rounding states?** On this path the
+leading bit is at position 124. At magnitude 2^100 the low unit is 2^−24.
+Adding either 2^−30 or 2^−31 in the same sign leaves identical fields,
+including the tail. The example checks both signs. Give opposite tiles
+the different tails in either order. Their exact sums are +2^−31 and
+−2^−31. No function of those two states can return both answers.
+This does not invalidate accumulation in the prescribed stage order.
+For BF16 × binary32, the existing [mergeable dot](tier_gemv.md) keeps
+all ten words and a count. Its example recovers both signs here. A
+smaller or larger number of bytes means little without the input format,
+maximum count and required result.
+
+A different finite FP32 design could keep the entire integer sum in
+units of 2^−298. Each product has magnitude below 2^256. Even 2^21
+products have scaled sum of magnitude strictly below 2^575, which fits
+nine 64-bit limbs in two's complement. This bound concerns accumulated
+value only. A layout of eighteen signed 64-bit bins with 32-bit chunks
+uses 144 bytes and needs a bound on unpropagated contributions at every
+merge. A bin with at most 2^31 chunks of magnitude at most 2^32−1
+fits before carry propagation. Allow separately for incoming carries.
+Neither layout replaces this header's scratch workspace or covers its
+full F40 domain. The example measures the actual ABI size and allocates
+the workspace statically.
+
 These entry points expect valid arrays and normalized F40 inputs. The checked call validates row length, BF16 finiteness and stage completion. It does not validate arbitrary hand-built F40 exponents or the representability of an extreme result. Finite binary32 inputs and the documented nine-cluster example are the exercised input families. Independent full-range F40 review remains in [the open work](../OPEN_STATEMENTS.md).
 
 | | unchecked `exact_dot_bf16_f40()` | checked `exact_dot_bf16_f40_checked()` |

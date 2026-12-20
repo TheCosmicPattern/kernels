@@ -88,6 +88,11 @@ static int boundary_cases(void) {
     const uint8_t zero[] = {1,0}, one[] = {1,1};
     int ok = 1;
     for (int w = 7; w <= 63; w = 2*w + 1) {
+        /* One rotation per byte. A different byte and bit can produce
+           the same result even at all supported widths together. */
+        const uint8_t earlier[] = {1,0}, later[] = {0,2};
+        ok &= mtess_fold_bytes(earlier,2,w) == 2;
+        ok &= mtess_fold_bytes(later,2,w) == 2;
         ok &= short_record(zero,0,one,0,w,-1,0,0);
         ok &= short_record(zero,2,one,2,w,1,1,2);
         ok &= short_record(one,2,zero,2,w,1,1,2);

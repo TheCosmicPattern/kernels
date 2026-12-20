@@ -46,6 +46,19 @@ static int line(int ok, const char *what) {
 int main(void) {
     int all = 1;
 
+    /* A local tail is a direction of rounding. Test whether it carries
+       enough information for cancellation across independent tiles. */
+    for (unsigned sign = 0; sign < 2; ++sign) {
+        exact_xacc_t a = {0}, b = {0};
+        exact_xacc_add(&a, 1, 0, sign, EXACT_F40_BIAS + 100);
+        exact_xacc_add(&b, 1, 0, sign, EXACT_F40_BIAS + 100);
+        exact_xacc_add(&a, 1, 0, sign, EXACT_F40_BIAS - 30);
+        exact_xacc_add(&b, 1, 0, sign, EXACT_F40_BIAS - 31);
+        if (!(a.valid && b.valid && a.lo == b.lo && a.hi == b.hi &&
+              a.y == b.y && a.sgn == sign && b.sgn == sign &&
+              a.tail == 1 && b.tail == 1)) return 1;
+    }
+
     /* ---- Part 1: the same answer in every order ------------------------ */
     const uint16_t w[3] = { 0x3F80u, 0xBF80u, 0x3F80u };          /* bfloat16 1, -1, 1 */
     const float x[3] = { 1.0f, 1.0f, 4.547473508864641e-13f };    /* 1, 1, 2^-41 */

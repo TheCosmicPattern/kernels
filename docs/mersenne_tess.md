@@ -79,6 +79,22 @@ For a stacked search use `mtess_ascent_deltas()` and `mtess_sieve_u64()` as in P
 
 ## The edges
 
+**Detection and location.** A bit at position j within a byte followed by t
+bytes reaches position (j+t) modulo the width. The example checks that
+`01 00` and `00 02` both return 2 at every supported width. Combining
+those reports cannot locate even one flip. Changing the rotation to eight
+would change the index to j+8t and require a different composition rule.
+For that separate design, residues modulo 31 and 61 locate one bit among
+1,891 positions. Width 61 is outside this API. Three flips at indices
+0, 31 and 61 imitate a single flip at 92 at both widths in that design.
+Cancellation at each width hides different flips.
+
+For a known single changed byte in a power-of-two buffer, comparing the
+left half against saved subtree records takes 21 decisions at 2 MiB.
+Recomputing each left half still visits 2,097,151 bytes. With no change
+the same descent reaches the final byte, so check the candidate. A ratio
+of decision counts across different indexes measures no elapsed speedup.
+
 The displayed run uses a 256 KiB shard for Part 3. The earlier 2 MiB measurements are separate.
 
 | | what happens | what that asks of the caller |

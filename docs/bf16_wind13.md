@@ -55,6 +55,16 @@ bf16_wind13_unpack_row(file + r * stride, stride, K, out);   /* row r, directly 
 
 ## What to know before relying on it
 
+Offset 31 with mantissa zero already means an ordinary power of two
+when the base is 100. Both signs round-trip in the example. A sparse
+variant reserving these words for signed zeros must identify its format
+out of band, limit nonzero spans to 30 or escape collisions, and specify
+the all-zero row and the treatment of subnormals. Keep the row stride
+and random-access contract explicit. For eight weights the payload is
+13 bytes. A shuffle mask applied after a 16-byte load cannot authorize
+reading three bytes past a row. Copy only available bytes into a padded
+local vector or use a bounded load, including for the final partial group.
+
 The caller supplies valid arrays and checks the returned status before using output.
 
 | | what the header does | what that asks of the caller |

@@ -43,6 +43,17 @@ int main(void) {
     static uint8_t packed[ROWS * (1 + (13 * K + 7) / 8)];
     const size_t stride = bf16_wind13_row_bytes(K);
     int ok = 1;
+    /* Offset 31 and zero mantissa already encode powers of two of either
+       sign. Three descriptors need five bytes plus the base. */
+    {
+        const uint16_t edge[] = {100u<<7, 131u<<7, 0x8000u | (131u<<7)};
+        uint8_t frame[6];
+        size_t written = 0;
+        if (bf16_wind13_pack_row(edge, 3, frame, sizeof frame, &written) != BF16_WIND13_OK ||
+            written != sizeof frame || frame[0] != 100 ||
+            bf16_wind13_unpack_row(frame, written, 3, back) != BF16_WIND13_OK ||
+            memcmp(edge, back, sizeof edge) != 0) return 1;
+    }
     int sizes = bf16_wind13_row_bytes(SIZE_MAX) == 0;
     for (size_t k = 0; k < 4096; ++k)
         sizes &= bf16_wind13_row_bytes(k) == 1 + (13*k+7)/8;
