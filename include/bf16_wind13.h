@@ -6,17 +6,18 @@
  *   In the trained rows measured, the exponents span at most 32 consecutive values
  *   (max_exp - min_exp <= 31): in SmolLM2-135M-Instruct, all 204,672 rows of its
  *   134,479,872 2D weights do, the widest spanning 28. That is a measurement, not a
- *   law: a row holding an exact zero beside ordinary weights does not fit (below).
+ *   law. With either signed zero present, the minimum field is 0: a maximum
+ *   exponent field of 31 fits, and 32 is the first one refused.
  *
  *   bf16_wind13 stores one 1-byte base exponent `min_exp` per row and packs each
  *   weight losslessly into 13 bits:
  *       desc13 = (sign << 12) | ((exp - min_exp) << 7) | mantissa
- *   giving 13.0 bits/weight + 1 byte/row (~18.7% lossless size reduction vs raw BF16),
+ *   using 1 + ceil(13*K/8) bytes for K weights (937 bytes for K=576),
  *   bit-exact reconstruction, O(1) random-access row offsets without decompressing
  *   preceding rows. Packing uses integer shifts and bit operations.
  *
  * Explicit Scope & Safety Guard:
- *   If any row contains exponents spanning > 31 values (e.g., unnormalized synthetic
+ *   If max_exp - min_exp > 31 (e.g., unnormalized synthetic
  *   data mixing 0.0 with 1e38 in the same row), bf16_wind13_measure_row() reports
  *   span > 31 and bf16_wind13_pack_row() returns BF16_WIND13_ERR_SPAN_OVERFLOW
  *   without truncating or corrupting weights.
