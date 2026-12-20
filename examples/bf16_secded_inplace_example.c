@@ -101,6 +101,21 @@ static int balanced_check(const uint16_t *orig) {
     return ok;
 }
 
+/* The first two record bits are the XOR of the partner's bits 2 and 3
+ * in their respective columns. A single word sets them independently. */
+static int encoding_boundaries(bf16_ecc_rect_format_t format) {
+    for (uint32_t word = 0; word <= UINT16_MAX; ++word) {
+        for (uint16_t low = 0; low < 4; ++low) {
+            uint16_t pair[32] = {0};
+            pair[0] = (uint16_t)word;
+            pair[16] = (uint16_t)(low << 2);
+            bf16_ecc_encode_row_format(pair, 32, format);
+            if (pair[0] != ((word & 0xFFFCu) | low)) return 0;
+        }
+    }
+    return 1;
+}
+
 int main(void) {
     static uint16_t orig[K + TAIL], row[K + TAIL], work[K + TAIL];
     int all = 1;
@@ -129,6 +144,8 @@ int main(void) {
                 "the largest change to a weight is more than one part in 128 and at most three");
     all &= line(tail_changed == 0,
                 "the last 10 weights of a 586-weight row, past the final pair of blocks, are not touched");
+    all &= line(encoding_boundaries(BF16_ECC_RECT_LEGACY) && encoding_boundaries(BF16_ECC_RECT_BALANCED),
+                "every BF16 word admits all four low-bit settings in either format, including zero and infinity");
 
     bf16_ecc_stats_t st;
     memcpy(work, row, sizeof work);
@@ -235,8 +252,11 @@ int main(void) {
         uint32_t pos = 99; uint16_t mask = 0;
         if (bf16_ecc_heal_block_ranged(&work[32], &work[48], 112u, 127u, &pos, &mask) == BF16_ECC_REPAIRED
                 && pos == (uint32_t)k && ((work[32 + k] ^ row[32 + k]) & 0xFFFCu) == 0) word_fixed++;
-        partner_flagged += bf16_ecc_heal_block(&work[48], &work[32], NULL, NULL) == BF16_ECC_PARITY_CORRUPT
-                           || (over[v] & 3u) == (row[32 + k] & 3u);
+        int same_code = (over[v] & 3u) == (row[32 + k] & 3u);
+        bf16_ecc_status_t expected = same_code ? BF16_ECC_CLEAN : BF16_ECC_PARITY_CORRUPT;
+        partner_flagged += bf16_ecc_heal_block(&work[48], &work[32], NULL, NULL) == expected
+                           && (work[32 + k] & 3u) == (over[v] & 3u)
+                           && memcmp(work + 48, row + 48, 16 * sizeof *row) == 0;
     }
     printf("one weight overwritten whole, 16 positions x 6 values: plain decoding flags %d of 96; with the range 112..127 known, %d of 96 repaired in their upper 14 bits\n",
            plain_flagged, word_fixed);
