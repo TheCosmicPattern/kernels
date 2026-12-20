@@ -77,6 +77,17 @@ int main(void) {
         return 1;
     }
     puts("All 65,536 BF16 bit patterns match the wire layout and decode exactly.");
+    /* An empty row, an absent nonempty row, and an observed signed zero all
+       have zero-valued range fields. Only the absent nonempty row has no measurement. */
+    {
+        const uint16_t signed_zero = 0x8000u;
+        if (!bf16_wind13_measure_row(NULL, 0).applicable ||
+            bf16_wind13_measure_row(NULL, 1).applicable ||
+            !bf16_wind13_measure_row(&signed_zero, 1).applicable) {
+            fputs("Row measurement confused missing input, an empty row or signed zero.\n", stderr);
+            return 1;
+        }
+    }
     /* Offset 31 and zero mantissa already encode powers of two of either
        sign. Three descriptors need five bytes plus the base. */
     {

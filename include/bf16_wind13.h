@@ -45,8 +45,8 @@ typedef enum {
 typedef struct {
     uint8_t min_exp;
     uint8_t max_exp;
-    uint8_t span;       /* max_exp - min_exp; lossless 13-bit packing holds iff span <= 31 */
-    uint8_t applicable; /* 1 iff span <= 31, else 0                                        */
+    uint8_t span;       /* max_exp - min_exp for a measured row */
+    uint8_t applicable; /* 1 for an empty row or a supplied row with span <= 31 */
 } bf16_wind13_row_meta_t;
 
 /* 1 + ceil(13*K/8), or zero if that size does not fit size_t.
@@ -65,7 +65,7 @@ static inline bf16_wind13_row_meta_t bf16_wind13_measure_row(const uint16_t *w, 
         meta.min_exp = 0u;
         meta.max_exp = 0u;
         meta.span = 0u;
-        meta.applicable = 1u;
+        meta.applicable = (K == 0u); /* A missing nonempty row has no measured span. */
         return meta;
     }
     uint8_t lo = 255u;

@@ -60,7 +60,9 @@ int main(void) {
 }
 ```
 
-`bf16_wind13_measure_row()` reports the lowest and highest exponent before packing. Once all equal-width rows are packed, row `r` begins at byte `r * bf16_wind13_row_bytes(K)`. For a third-row read, see [the multi-row example](../examples/bf16_wind13_example.c). If a row is refused, the caller must keep its original words or record an alternative representation before relying on that layout.
+`bf16_wind13_measure_row()` reports the lowest and highest exponent of a supplied row. An empty row fits. With a null input pointer and positive width the function returns `applicable = 0` and leaves the range fields at zero. A supplied row of signed zeros has measured span zero and fits.
+
+Once all equal-width rows are packed, row `r` begins at byte `r * bf16_wind13_row_bytes(K)`. For a third-row read, see [the multi-row example](../examples/bf16_wind13_example.c). If a row is refused, the caller must keep its original words or record an alternative representation before relying on that layout.
 
 ## What to know before relying on it
 
