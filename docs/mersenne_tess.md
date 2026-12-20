@@ -38,7 +38,7 @@ one flipped bit at byte 2500: 2 spans in 4096 bytes; first differing span 2 cove
 the same flip at width 7: 2022 spans; first differing span covers bytes [2500, 2503), found in 1264 comparisons
   ok      at width 7 the bracket is narrower than at width 31, and still holds the flipped byte
   ok      a buffer compared with itself reports no difference
-  ok      262144 ordered byte comparisons and 24 suffix cases at widths 7, 15, 31 and 63
+  ok      262144 ordered byte comparisons and 28 suffix cases at widths 7, 15, 31 and 63
   ok      a single 1 before or after 232 zero runs agrees exactly at whole turns
   ok      two flips of the same bit 31 bytes apart leave the width-31 fingerprint unchanged
   ok      the same two flips are seen at width 63

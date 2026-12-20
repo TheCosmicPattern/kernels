@@ -74,9 +74,10 @@ typedef struct { int levels, held, missed, none, one_held; size_t cmps, one_cmps
  * Make the observations with the real sieve, in both argument orders. */
 static int short_record(const uint8_t *a, size_t n, const uint8_t *b, size_t k,
                         int width, int64_t index, size_t start, size_t stop) {
-    uint64_t ca[2], cb[2];
-    uint8_t ta[2], tb[2];
-    size_t ea[2], eb[2], lo = 99, hi = 99;
+    /* Unused slots disagree deliberately. Only the reported spans count. */
+    uint64_t ca[2] = {0}, cb[2] = {1,1};
+    uint8_t ta[2] = {0}, tb[2] = {1,1};
+    size_t ea[2] = {0}, eb[2] = {1,1}, lo = 99, hi = 99;
     mtess_level_t x = {width,n,0,ca,ta,ea,0}, y = {width,k,0,cb,tb,eb,0};
     x.n_ep = mtess_sieve_bytes(a,n,width,ca,ta,ea,&x.tail);
     y.n_ep = mtess_sieve_bytes(b,k,width,cb,tb,eb,&y.tail);
@@ -87,6 +88,7 @@ static int boundary_cases(void) {
     const uint8_t zero[] = {1,0}, one[] = {1,1};
     int ok = 1;
     for (int w = 7; w <= 63; w = 2*w + 1) {
+        ok &= short_record(zero,0,one,0,w,-1,0,0);
         ok &= short_record(zero,2,one,2,w,1,1,2);
         ok &= short_record(one,2,zero,2,w,1,1,2);
         ok &= short_record(zero,1,zero,2,w,1,1,1);
@@ -185,7 +187,7 @@ int main(void) {
     all &= line(mtess_localize(&la, 1, &la, 1, NULL, &lo, &hi) == -1,
                 "a buffer compared with itself reports no difference");
     all &= line(boundary_cases(),
-                "262144 ordered byte comparisons and 24 suffix cases at widths 7, 15, 31 and 63");
+                "262144 ordered byte comparisons and 28 suffix cases at widths 7, 15, 31 and 63");
     /* A zero byte still occupies a rotating position. Check the order on
      * both sides of a gap, including the return after a complete period. */
     int order = 1;
