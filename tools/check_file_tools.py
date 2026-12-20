@@ -66,10 +66,20 @@ class FileTools(unittest.TestCase):
         for options in (("0", "2"), ("2", "1"), ("1", "3")):
             self.assertIn("matrix width (3)", self.run_tool("measure_argmax", *args, *options, success=False))
         self.assertIn("2 of 2", self.run_tool("measure_argmax", *args, "+1", "2"))
-        self.assertNotIn("answers equal", self.run_tool("measure_argmax", *args, "1", "2", "--no-full"))
+        unchecked = self.run_tool("measure_argmax", *args, "1", "2", "--no-full")
+        self.assertIn("all-row verification skipped (--no-full)", unchecked)
+        self.assertNotIn("answers equal", unchecked)
         for options in (("",), ("3oops",), ("-1",), ("9"*40,), ("3", "extra")):
             self.assertIn("usage:", self.run_tool("measure_tier_gemv", *args, *options, success=False))
         self.assertIn("min_tiers=0", self.run_tool("measure_tier_gemv", *args, "0"))
+
+    def test_tied_scores_report_extra_work(self):
+        header = {"lm_head.weight": {"dtype": "BF16", "shape": [2, 3], "data_offsets": [0, 12]}}
+        tensor_file(self.model, header, struct.pack("<6H", *([0x3F80] * 6)))
+        self.inputs.write_bytes(struct.pack("<3f", 1, 2, 3))
+        out = self.run_tool("measure_argmax", self.model, self.inputs)
+        self.assertIn("300.00% of the full product (200.00% extra)", out)
+        self.assertIn("over all 2 rows: 1 of 1", out)
 
     def test_mixed_row_compression_report(self):
         header = {"weights": {"dtype": "BF16", "shape": [3, 8], "data_offsets": [0, 48]}}

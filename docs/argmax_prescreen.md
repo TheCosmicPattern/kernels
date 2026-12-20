@@ -119,6 +119,8 @@ answers equal to the exact argmax over all 49152 rows: 256 of 256
 
 Other stage widths were tried on the same inputs (`k1, k2` = 120/300, 160/330, 200/300, 200/360, 230/400, 280/420, 320/450): each skipped between 41.2% and 46.9%, so the defaults stand. The research code reported `48.98%` to `51.26%` on hidden states from natural text; these inputs are a fixed run of token ids, chosen so that no tokenizer is needed, and the two figures are not of the same inputs.
 
+Screening can also cost products. With two identical rows of three ones and input `(1, 2, 3)`, both scores are exactly six. Both rows survive. The screen uses six products across the rows and another six for its two lower bounds. Exact settlement uses six more. The tool reports 18 products against the exhaustive six, or 200% extra. The independent verification scan is excluded from both counts, just as in the model measurement above.
+
 ## Use it
 
 ```c
@@ -148,7 +150,7 @@ Each row is a line of the run above.
 | **Exact ties** | Rows with exactly the same score are all kept. | Choose among equals by your own rule (the example takes the lowest index). |
 | **Zeros in the input** | Handled like any value; the answer is still the exact argmax. | Nothing. |
 | **Infinities and NaN** | A float32 one in the input, or a bfloat16 one in the matrix, is refused with `APRE_ERR_NONFINITE`. | Screen non-finite values out first. |
-| **How much it saves** | Depends on the matrix and the inputs: 55% on the example's embedding-shaped matrix, 47% on `SmolLM2-135M-Instruct` with the inputs above. A matrix whose rows share no common part gains little. | Measure on your own model with `tools/measure_argmax.c`. |
+| **Product count** | The example skips 55% and the model measurement skips 47%. With identical rows, screening and settling the tie can cost more than an exhaustive scan. | Measure on your own matrix and inputs with `tools/measure_argmax.c`. |
 | **Memory** | Prepare with `d + 2V` doubles. Each screen needs `d + 2V` doubles, `d` column indices and `V` candidate indices. | Reuse this storage. The raw input bits above use another `d` words. |
 
 ## Licence

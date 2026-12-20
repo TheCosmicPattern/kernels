@@ -88,9 +88,12 @@ int main(int argc, char **argv) {
     printf("matrix %zu x %zu, %zu inputs, k1 = %zu, k2 = %zu\n", V, D, Q, k1, k2);
     printf("rows kept: %.1f after stage 1, %.2f after stage 2, %.3f after stage 3 on average (at most %llu), sole survivors need no extra dot\n",
            (double)s1 / (double)Q, (double)s2s / (double)Q, (double)s2 / (double)Q, s2max);
-    printf("products of a weight and an input, screen and exact settlement together: %.2f%% of the full product (%.2f%% skipped)\n",
-           100.0 * (double)used / (double)full, 100.0 - 100.0 * (double)used / (double)full);
+    double percent = 100.0 * (double)used / (double)full;
+    printf("products of a weight and an input, screen and exact settlement together: %.2f%% of the full product ", percent);
+    if (used > full) printf("(%.2f%% extra)\n", percent - 100.0);
+    else printf("(%.2f%% skipped)\n", 100.0 - percent);
     if (full_check) printf("answers equal to the exact argmax over all %zu rows: %zu of %zu\n", V, agree, checked);
+    else puts("all-row verification skipped (--no-full)");
     free(W); free(X); free(mean); free(cn2); free(wn); free(xd);
     free(p); free(rem); free(ord); free(cand); free(bits);
     return (full_check && agree != checked) ? 1 : 0;
