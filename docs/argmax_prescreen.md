@@ -82,7 +82,7 @@ The example needs no model file. Its output includes
   ok      9600 selections and orders: every exact winner survives, including ties
   ok      a 4096 x 256 matrix prepared
 300 inputs: the rows kept and settled exactly give the exact argmax over all 4096 rows 300 times
-  rows kept on average: 140 after stage 1, 2 after stage 2, 1 after stage 3 (at most 1), sole survivors need no extra dot; products of a weight and an input: 45.00% of the full product
+  rows kept on average: 140.3 after stage 1, 2.13 after stage 2, 1.000 after stage 3 (at most 1), sole survivors need no extra dot; products of a weight and an input: 45.00% of the full product
   ok      the exact argmax is among the rows kept, every time, and settling them finds it
   ok      and finding it took under half the products of the full matrix-vector product
   ok      three rows with exactly the same score are all kept; the caller chooses among equals
