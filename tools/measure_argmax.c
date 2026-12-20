@@ -52,8 +52,14 @@ int main(int argc, char **argv) {
     size_t agree = 0, checked = 0;
     for (size_t q = 0; q < Q; ++q) {
         const float *x = X + q * D;
-        size_t n = 0; apre_stats_t st;
+        size_t n = 0; apre_stats_t st = {0};
         if (apre_screen(&T, x, k1, k2, xd, ord, p, rem, cand, &n, &st) != APRE_OK) { fprintf(stderr, "input %zu refused\n", q); return 1; }
+        if (!n || st.stage3_survivors != n || st.stage2_survivors < n ||
+            st.stage1_survivors < st.stage2_survivors ||
+            st.macs_full != (uint64_t)V*D || !st.macs_screen) {
+            fprintf(stderr,"input %zu has incomplete screening statistics\n",q);
+            return 1;
+        }
         memcpy(bits, x, D * sizeof(*bits));
         size_t pick;
         if (n == 1) pick = cand[0];
