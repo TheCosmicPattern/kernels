@@ -24,8 +24,16 @@ jobs:
         run: make standalone
       - name: Exercise all eight header examples
         run: make examples
+      - name: Prepare the optional generator dependency
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+      - name: Install the optional generator dependency
+        run: |
+          python -m venv "$RUNNER_TEMP/kernel-tools"
+          "$RUNNER_TEMP/kernel-tools/bin/python" -m pip install --only-binary=:all: numpy==2.3.5
       - name: Exercise file readers, measurements and conversion failures
-        run: make check-tools
+        run: make check-tools PYTHON="$RUNNER_TEMP/kernel-tools/bin/python"
 
   no-binaries:
     runs-on: ubuntu-latest
