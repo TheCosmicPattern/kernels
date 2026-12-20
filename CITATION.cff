@@ -1,34 +1,18 @@
 cff-version: 1.2.0
-message: "If you use these kernels, codecs or measurements in research or engineering work, cite using the metadata below."
+message: "Cite the software version or Git commit you use."
 type: software
-title: "Exact Arithmetic Kernels for Neural Network Weights: Lossless bfloat16 Winding, Drift-Free Dot Products, Zero-Overhead ECC, and an Exact Argmax Prescreen"
+title: "Kernels: exact arithmetic, BF16 storage, byte framing and fault correction"
 abstract: >-
-  Zero-dependency single-header C99 files for neural network weight
-  storage and arithmetic, each with a runnable example that checks its
-  behaviour, and measured on publicly distributed checkpoints against named
-  baselines. Lossless bfloat16 row winding reaches
-  13.01 bits per weight with O(1) row mmap and zero bit errors on the whole
-  of SmolLM2-135M-Instruct, against 12.71 for zlib -9 and 11.34 for lzma on
-  the same tensors. A multi-stage carry-save integer dot product
-  shows zero summation drift across every column permutation, where FP32
-  multiply-accumulate drifts by up to 2.0, and recovers exact results under
-  catastrophic cancellation across 200 octaves. A GF(16) cubic
-  single-error-correcting double-error-detecting code carried in the two
-  lowest mantissa bits of each weight repairs corruption at zero extra storage
-  bytes, at the cost of those two bits. A mean-centred Cauchy-Schwarz
-  prescreen with rigorous bounds finds the exact argmax of the output
-  projection of SmolLM2-135M-Instruct while skipping 47 percent of its
-  products, and an interval-certified exponent-tier GEMV (tier_gemv.h)
-  certifies top-1 argmax in a zero-float 640-bit integer accumulator.
-  The repository
-  also publishes its refutations: snapping bfloat16 mantissas to a [7,4,3]
-  Hamming code destroys the model, because an unordered code metric is blind to
-  positional bit significance.
+  Eight standalone C99 headers with mathematical arguments and runnable
+  examples. They provide BF16 row packing, integer dot products, output
+  screening, fault correction, byte framing, span comparison and tensor
+  location. Their contracts distinguish exact arithmetic from rounded
+  output, lossless storage from repurposed mantissa bits, and measured
+  product reductions from runtime performance. The source includes
+  counterexamples and limitations alongside successful cases.
 authors:
   - name: "TheCosmicPattern"
 license: "Apache-2.0"
-version: "0.1.0"
-date-released: "2026-12-02"
 repository-code: "https://github.com/TheCosmicPattern/kernels"
 url: "https://github.com/TheCosmicPattern"
 keywords:
@@ -37,3 +21,4 @@ keywords:
   - "exact arithmetic"
   - "error correcting codes"
   - "safetensors"
+  - "stream framing"

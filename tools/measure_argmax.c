@@ -21,72 +21,24 @@
 #include "argmax_prescreen.h"
 #include "tier_gemv.h"
 
-static unsigned long long field_uints(const char *obj, const char *end, const char *key, unsigned long long *out, int cap) {
-    const char *p = strstr(obj, key);
-    if (!p || p > end) return 0;
-    p = strchr(p, '[');
-    int k = 0;
-    while (p && p < end && *p != ']') {
-        if (*p >= '0' && *p <= '9') {
-            unsigned long long v = 0;
-            while (*p >= '0' && *p <= '9') v = v * 10u + (unsigned)(*p++ - '0');
-            if (k < cap) out[k] = v;
-            k++;
-        } else p++;
-    }
-    return (unsigned long long)k;
-}
-
-static uint16_t *load_matrix(const char *path, size_t *V, size_t *D) {
-    FILE *f = fopen(path, "rb");
-    if (!f) return NULL;
-    unsigned char l8[8];
-    if (fread(l8, 1, 8, f) != 8) { fclose(f); return NULL; }
-    unsigned long long n = 0;
-    for (int i = 7; i >= 0; --i) n = (n << 8) | l8[i];
-    if (n > 100000000u) { fclose(f); return NULL; }
-    char *h = malloc(n + 1);
-    if (!h || fread(h, 1, n, f) != n) { free(h); fclose(f); return NULL; }
-    h[n] = 0;
-    const char *names[2] = { "\"lm_head.weight\"", "\"model.embed_tokens.weight\"" };
-    uint16_t *W = NULL;
-    for (int t = 0; t < 2 && !W; ++t) {
-        const char *k = strstr(h, names[t]);
-        if (!k) continue;
-        const char *o = strchr(k, '{'), *e = o ? strchr(o, '}') : NULL;
-        if (!o || !e || !strstr(o, "\"BF16\"") || strstr(o, "\"BF16\"") > e) continue;
-        unsigned long long sh[2], off[2];
-        if (field_uints(o, e, "\"shape\"", sh, 2) != 2 || field_uints(o, e, "\"data_offsets\"", off, 2) != 2) continue;
-        if (!sh[0] || sh[0] > UINT32_MAX || !sh[1] || sh[1] > SIZE_MAX / 8 / sh[0] ||
-            off[1] < off[0] || off[1] - off[0] != sh[0] * sh[1] * 2u) continue;
-        W = malloc(off[1] - off[0]);
-        if (!W || fseek(f, (long)(8 + n + off[0]), SEEK_SET) != 0
-                || fread(W, 2, sh[0] * sh[1], f) != sh[0] * sh[1]) { free(W); W = NULL; continue; }
-        *V = (size_t)sh[0]; *D = (size_t)sh[1];
-    }
-    free(h); fclose(f);
-    return W;
-}
+#include "../src/tensor_file.h"
 
 int main(int argc, char **argv) {
     if (argc < 3) { fprintf(stderr, "usage: %s model.safetensors hidden.f32 [k1 k2] [--no-full]\n", argv[0]); return 2; }
     int full_check = !(argc > 3 && strcmp(argv[argc - 1], "--no-full") == 0);
     size_t V = 0, D = 0;
-    uint16_t *W = load_matrix(argv[1], &V, &D);
+    uint16_t *W = kernel_load_matrix(argv[1], &V, &D);
     if (!W) { fprintf(stderr, "no bfloat16 lm_head.weight or model.embed_tokens.weight in %s\n", argv[1]); return 1; }
     size_t k1 = (D * 44 + 50) / 100, k2 = (D * 67 + 50) / 100;
     if (argc >= 5 && argv[3][0] != '-') { k1 = (size_t)strtoul(argv[3], NULL, 10); k2 = (size_t)strtoul(argv[4], NULL, 10); }
 
-    FILE *hf = fopen(argv[2], "rb");
-    if (!hf) { fprintf(stderr, "cannot open %s\n", argv[2]); return 1; }
-    fseek(hf, 0, SEEK_END); long hb = ftell(hf); fseek(hf, 0, SEEK_SET);
-    if (hb <= 0 || (size_t)hb % (D * 4)) {
-        fprintf(stderr, "expected complete, nonempty float32 rows\n"); return 1;
-    }
-    size_t Q = (size_t)hb / (D * 4);
-    float *X = malloc(Q * D * 4);
-    if (!X || fread(X, 4, Q * D, hf) != Q * D) { fprintf(stderr, "short read of %s\n", argv[2]); return 1; }
-    fclose(hf);
+    size_t Q = 0;
+    uint32_t *raw = kernel_load_inputs(argv[2],D,&Q);
+    if (!raw) { free(W); fprintf(stderr,"expected complete, nonempty binary32 rows\n"); return 1; }
+    float *X = malloc(Q*D*sizeof(*X));
+    if (!X) { free(W); free(raw); return 1; }
+    memcpy(X,raw,Q*D*sizeof(*X));
+    free(raw);
 
     double *mean = malloc(D * 8), *cn2 = malloc(V * 8), *wn = malloc(V * 8), *xd = malloc(D * 8), *p = malloc(V * 8), *rem = malloc(V * 8);
     size_t *ord = malloc(D * sizeof(size_t));
@@ -100,8 +52,14 @@ int main(int argc, char **argv) {
     size_t agree = 0, checked = 0;
     for (size_t q = 0; q < Q; ++q) {
         const float *x = X + q * D;
-        size_t n = 0; apre_stats_t st;
+        size_t n = 0; apre_stats_t st = {0};
         if (apre_screen(&T, x, k1, k2, xd, ord, p, rem, cand, &n, &st) != APRE_OK) { fprintf(stderr, "input %zu refused\n", q); return 1; }
+        if (!n || st.stage3_survivors != n || st.stage2_survivors < n ||
+            st.stage1_survivors < st.stage2_survivors ||
+            st.macs_full != (uint64_t)V*D || !st.macs_screen) {
+            fprintf(stderr,"input %zu has incomplete screening statistics\n",q);
+            return 1;
+        }
         memcpy(bits, x, D * sizeof(*bits));
         size_t pick;
         if (n == 1) pick = cand[0];
@@ -120,5 +78,7 @@ int main(int argc, char **argv) {
     printf("products of a weight and an input, screen and exact settlement together: %.2f%% of the full product (%.2f%% skipped)\n",
            100.0 * (double)used / (double)full, 100.0 - 100.0 * (double)used / (double)full);
     if (full_check) printf("answers equal to the exact argmax over all %zu rows: %zu of %zu\n", V, agree, checked);
+    free(W); free(X); free(mean); free(cn2); free(wn); free(xd);
+    free(p); free(rem); free(ord); free(cand); free(bits);
     return (full_check && agree != checked) ? 1 : 0;
 }

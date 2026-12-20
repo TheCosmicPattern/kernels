@@ -1,0 +1,179 @@
+#!/usr/bin/env python3
+"""Exercise the shipped executables on complete and malformed small files."""
+import importlib.util
+import json
+import math
+from pathlib import Path
+import struct
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location("compare", ROOT / "tools/compare_compressors.py")
+compare = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(compare)
+
+
+def tensor_file(path, header, data=b""):
+    text = json.dumps(header, separators=(",", ":")).encode()
+    text += b" " * (-len(text) % 8)
+    path.write_bytes(struct.pack("<Q", len(text)) + text + data)
+
+
+class FileTools(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.base = Path(self.tmp.name)
+        self.model = self.base / "model.safetensors"
+        self.inputs = self.base / "input.f32"
+        self.words = (0x3F80, 0x3F80, 0x3F00, 0x3E80, 0xBF80, 0x3F80, 0xBE80)
+        tensor_file(self.model, {
+            "__metadata__": {"note": "lm_head.weight"},
+            "other": {"dtype": "BF16", "shape": [1, 1], "data_offsets": [0, 2]},
+            "lm_head.weight": {"dtype": "BF16", "shape": [2, 3], "data_offsets": [2, 14]},
+        }, struct.pack("<7H", *self.words))
+        self.inputs.write_bytes(struct.pack("<6f", 1, 2, 3, -2, 1, 0.5))
+
+    def run_tool(self, name, *args, success=True):
+        result = subprocess.run([str(ROOT / name), *map(str, args)],
+                                capture_output=True, text=True, timeout=30, cwd=self.base)
+        if success:
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        else:
+            self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertNotIn("[PASS]", result.stdout)
+        return result.stdout + result.stderr
+
+    def test_named_matrix_and_inspection(self):
+        out = self.run_tool("bf16wind", "inspect", self.model)
+        self.assertIn("tensors : 2", out)
+        self.assertIn("3, of 7 weights", out)
+        self.assertIn("bit errors          : 0", out)
+        for tool in ("measure_argmax", "measure_tier_gemv"):
+            with self.subTest(tool=tool):
+                self.assertIn("2 x 3", self.run_tool(tool, self.model, self.inputs))
+        self.assertIn("2 x 3", self.run_tool("bf16wind", "verify", self.model))
+
+    def test_incomplete_input_is_refused(self):
+        self.inputs.write_bytes(self.inputs.read_bytes() + b"x")
+        for tool in ("measure_argmax", "measure_tier_gemv"):
+            with self.subTest(tool=tool):
+                self.run_tool(tool, self.model, self.inputs, success=False)
+
+    def test_metadata_is_not_a_tensor_name(self):
+        tensor_file(self.model, {
+            "__metadata__": {"note": "lm_head.weight"},
+            "other": {"dtype": "BF16", "shape": [1, 1], "data_offsets": [0, 2]},
+        }, b"\x80\x3f")
+        for tool in ("measure_argmax", "measure_tier_gemv"):
+            self.run_tool(tool, self.model, self.inputs, success=False)
+        self.run_tool("bf16wind", "verify", self.model, success=False)
+
+    def test_overflow_and_missing_shape_are_refused(self):
+        for shape in ([1 << 63, 2], None):
+            entry = {"dtype": "BF16", "data_offsets": [0, 0]}
+            if shape is not None:
+                entry["shape"] = shape
+            tensor_file(self.model, {"lm_head.weight": entry})
+            with self.subTest(shape=shape):
+                self.run_tool("bf16wind", "inspect", self.model, success=False)
+
+    def test_empty_dimension(self):
+        tensor_file(self.model, {"empty": {
+            "dtype": "BF16", "shape": [3, 0], "data_offsets": [0, 0]}})
+        self.assertIn("3, of 0 weights", self.run_tool("bf16wind", "inspect", self.model))
+        self.run_tool("measure_safetensors_locate", self.model)
+
+    def test_only_missing_default_permits_generated_weights(self):
+        self.assertIn("deterministic fallback", self.run_tool("bf16wind", "verify"))
+        default = self.base / "models/SmolLM2-135M-Instruct/model.safetensors"
+        default.parent.mkdir(parents=True)
+        default.write_bytes(b"invalid")
+        self.run_tool("bf16wind", "verify", success=False)
+
+    def test_long_tensor_name_and_empty_data(self):
+        tensor_file(self.model, {"x" * 300: {
+            "dtype": "BF16", "shape": [0], "data_offsets": [0, 0]}})
+        self.assertIn("yes, for every tensor",
+                      self.run_tool("measure_safetensors_locate", self.model))
+        tensor_file(self.model, {}, b"unclaimed")
+        self.run_tool("measure_safetensors_locate", self.model, success=False)
+
+    def test_little_endian_compression_input(self):
+        entries = list(compare.tensors(self.model))
+        self.assertEqual([e[:3] for e in entries],
+                         [("other", 1, 1), ("lm_head.weight", 2, 3)])
+        self.assertEqual(compare.wind13_bytes(entries[0][3], 1, 1), 3)
+        self.assertEqual(compare.wind13_bytes(entries[1][3], 2, 3), 12)
+        self.model.write_bytes(b"\x01")
+        with self.assertRaises(ValueError):
+            list(compare.tensors(self.model))
+
+    def test_pack_roundtrip_and_dimensions(self):
+        raw, packed, restored = [self.base / n for n in ("raw", "packed", "restored")]
+        original = struct.pack("<6H", *self.words[1:])
+        raw.write_bytes(original)
+        self.run_tool("bf16wind", "pack", raw, packed, 2, 3)
+        self.assertEqual(packed.stat().st_size, 12)
+        self.run_tool("bf16wind", "unpack", packed, restored, 2, 3)
+        self.assertEqual(restored.read_bytes(), original)
+        for rows, cols in (("0", "3"), ("-1", "3"), ("2", "3x"),
+                           ("2", str(1 << 100)), ("1", "3")):
+            with self.subTest(rows=rows, cols=cols):
+                self.run_tool("bf16wind", "pack", raw, packed, rows, cols, success=False)
+        self.assertEqual(raw.read_bytes(), original)
+        self.run_tool("bf16wind", "pack", raw, raw, 2, 3, success=False)
+        self.assertEqual(raw.read_bytes(), original)
+        if Path("/dev/full").exists():
+            self.run_tool("bf16wind", "pack", raw, "/dev/full", 2, 3, success=False)
+
+    def test_span_refusal_preserves_destination(self):
+        raw, packed = self.base / "raw", self.base / "packed"
+        raw.write_bytes(struct.pack("<2H", 0x0080, 0x6480))
+        packed.write_bytes(b"keep")
+        self.run_tool("bf16wind", "pack", raw, packed, 1, 2, success=False)
+        self.assertEqual(packed.read_bytes(), b"keep")
+
+    @unittest.skipUnless(importlib.util.find_spec("numpy"), "optional NumPy generator")
+    def test_hidden_states_on_a_synthetic_layer(self):
+        config = {"num_hidden_layers": 1, "hidden_size": 2,
+                  "num_attention_heads": 1, "num_key_value_heads": 1,
+                  "rms_norm_eps": 1e-5, "rope_theta": 10000}
+        (self.base / "config.json").write_text(json.dumps(config))
+        header, data = {}, bytearray()
+
+        def add(name, shape, words):
+            begin = len(data)
+            data.extend(struct.pack("<" + "H"*len(words), *words))
+            header[name] = {"dtype": "BF16", "shape": shape,
+                            "data_offsets": [begin, len(data)]}
+
+        # Two query embeddings differ. Zero projections leave both unchanged
+        # through this layer, so final RMS normalization has a direct oracle.
+        add("model.embed_tokens.weight", [1002, 2],
+            [0]*2000 + [0x3F80, 0xBF80, 0x4000, 0xC000])
+        for name in ("input_layernorm.weight", "post_attention_layernorm.weight"):
+            add("model.layers.0." + name, [2], [0x3F80]*2)
+        for name in ("self_attn.q_proj.weight", "self_attn.k_proj.weight",
+                     "self_attn.v_proj.weight", "self_attn.o_proj.weight",
+                     "mlp.gate_proj.weight", "mlp.up_proj.weight", "mlp.down_proj.weight"):
+            add("model.layers.0." + name, [2, 2], [0]*4)
+        add("model.norm.weight", [2], [0x3F80]*2)
+        tensor_file(self.base / "model.safetensors", header, data)
+        output = self.base / "hidden.f32"
+        run = subprocess.run(
+            [sys.executable, str(ROOT / "tools/hidden_states.py"),
+             str(self.base), str(output), "2"], capture_output=True, text=True, timeout=30)
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        actual = struct.unpack("<4f", output.read_bytes())
+        expected = (1/math.sqrt(1+1e-5), -1/math.sqrt(1+1e-5),
+                    2/math.sqrt(4+1e-5), -2/math.sqrt(4+1e-5))
+        for a, e in zip(actual, expected):
+            self.assertAlmostEqual(a, e, delta=2e-7)
+
+
+if __name__ == "__main__":
+    unittest.main(argv=[sys.argv[0]], verbosity=2)

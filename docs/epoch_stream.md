@@ -1,84 +1,84 @@
-# `epoch_stream.h` — frame a byte stream so it can be entered anywhere, at no cost in size
+# Read any framed byte using its predecessor
 
-One C99 file with `<stddef.h>` and `<stdint.h>` only: no library calls, no floating point, no multiply or divide. It is **not error correction**, and says so in its first comment: one byte in gives one byte out, so there is no redundancy to correct with. What it buys is that a stream framed this way can be decoded from the middle, and that damage to it stays local. This page shows exactly how local.
+`epoch_stream.h` maps each source byte to one framed byte. It preserves length and permits local decoding. The original sequential API keeps two bytes of state. **Ordinary random access needs just the preceding framed byte**, which is already in the stream.
 
-Everything this page says about the header's behaviour is a line printed by [`examples/epoch_stream_example.c`](../examples/epoch_stream_example.c), which `make examples` builds and runs, and which exits non-zero if any line stops holding.
-
-## What it does
-
-It keeps two bytes of state: the XOR of every byte seen so far (`whole`), and the value `whole` had the last time a pin occurred (`pin`). For each source byte it takes `whole ^ pin`, splits that byte by the extended Hamming code of length 8 into the nearest codeword and what is left over, and emits one byte holding the codeword's four data bits and the four-bit syndrome of the leftover. When the leftover is nothing — the byte *is* a codeword, which sixteen of the 256 byte values are — that step is a **pin**, and `pin` is moved up to `whole`.
-
-Three things follow.
-
-- **Nothing is added and nothing is lost.** In every state, the 256 possible source bytes give 256 different framed bytes. The stream is the same length and decodes exactly.
-- **You can start in the middle.** With the two state bytes saved at some point, decoding from that point returns the rest exactly. Without them, decoding from that point returns everything but the first byte.
-- **Damage does not spread.** A framed byte changed in transit spoils one or two decoded bytes. A framed byte lost spoils at most one. Everything after lines up again.
-
-## Try it
-
-```bash
-make examples
-```
-
-or, by hand,
-
-```bash
-cc -std=c99 -O2 -Wall -Wextra -Werror -Iinclude -o epoch_stream_example examples/epoch_stream_example.c && ./epoch_stream_example
-```
-
-It needs no input file. It prints:
-
-```text
-65536 random bytes in, 65536 framed bytes out; 4206 of them are pins (1 in 15.6)
-  ok      the framed stream decodes to the source exactly, and the decoder sees the same pins
-  ok      on random bytes about one byte in sixteen is a pin
-  ok      in each of the 65,536 states the 256 source bytes give 256 different framed bytes
-  ok      decoding from byte 40000 with the two saved state bytes returns the rest exactly
-  ok      16 codewords at distance 4, each with its index in its top four bits; 16 lightest leaders
-  ok      fwd ^ aft ^ un = whole in all 1,048,576 cases; each of the 15 non-zero sections is reported
-one framed byte damaged, 16065 trials: between 1 and 2 decoded bytes wrong, and the decoder reports nothing
-  ok      a damaged byte is neither corrected nor flagged; it spoils one or two decoded bytes and no more
-one framed byte lost: at most 1 decoded byte(s) wrong against the source with that byte removed
-  ok      a lost byte spoils at most one decoded byte; the stream after it lines up again
-decoding from byte 40000 with no saved state: 1 decoded byte(s) wrong
-  ok      without the saved state only the first decoded byte can be wrong; the saved state is what makes it right
-  ok      all-zero input pins at every byte: the pin rate depends on the input
-PASS  every line above holds.
-```
+The header includes only `<stddef.h>` and `<stdint.h>`. The framing table is a bijective labelling of all 256 bytes. Every received byte therefore has a decoding. The format supplies no corruption detection.
 
 ## Use it
 
 ```c
 #include "epoch_stream.h"
 
-epoch_state_t st;
-epoch_init(&st);
-size_t pins = epoch_encode_buf(&st, src, framed, n);     /* n bytes in, n bytes out */
+epoch_state_t state;
+epoch_init(&state);
+epoch_encode_buf(&state, source, framed, n);
 
-epoch_init(&st);
-epoch_decode_buf(&st, framed, back, n);                  /* back equals src */
+/* For a stream encoded from epoch_init(), and k < n. */
+uint8_t value = epoch_decode_from_previous(k ? framed[k-1] : 0, framed[k]);
 ```
 
-To enter a stream at byte `k`, keep a copy of the two-byte `epoch_state_t` as it stood after encoding `k` bytes, and decode from `framed + k` starting from that copy. The byte-at-a-time forms, `epoch_encode_byte()` and `epoch_decode_byte()`, return 1 on a pin.
+Read these positions in any order. Keep each byte beside its **original** predecessor for this calculation. Decoding a selected subsequence as though its members had been adjacent can change their values.
 
-`epoch_lens_split()` is a separate small tool: it splits a byte three ways so that the three parts XOR back to the whole and one of them is a codeword, and it reports when the split was taken against a shifted reference.
+For sequential decoding, initialize a state and call `epoch_decode_buf()`. The existing state can also be saved and restored. Buffer functions permit exact in-place operation, or disjoint source and destination arrays. Other overlapping ranges require the caller to arrange a safe copy.
 
-## The edges
+## What the state actually retains
 
-Each row is a line of the run above.
+Let $s_t$ be the surface decoded from framed byte $j_t$, and let $r_t$ be `whole XOR pin` after that byte. The implementation has
 
-| | what happens | what that asks of the caller |
-| :--- | :--- | :--- |
-| **A damaged byte** | It is **not corrected and not flagged**. In 16,065 trials — every non-zero change to one byte, at 63 positions — between one and two decoded bytes came back wrong and the decoder reported nothing. | If you need to know that the stream was damaged, carry a checksum beside it. This header does not provide one. |
-| **A lost byte** | The decoded stream is one byte short and at most one byte of it is wrong; the rest lines up. | Length is not protected. A lost byte is seen only as a shorter stream. |
-| **Starting with no saved state** | Only the first decoded byte is wrong. | Save the two state bytes at each place you mean to enter, or accept one wrong byte there. |
-| **Pin rate depends on the input** | About one byte in sixteen on random bytes (4,206 in 65,536). On all-zero input, every byte is a pin. | Do not rely on pins arriving at a given spacing. They mark where the running XOR lines up with a codeword, which the data decides. |
-| **Not a cipher, not a compressor** | The framed stream is the same length as the source and is decoded by anyone with this header. | — |
+$$x_t=s_t\mathbin{\oplus}r_{t-1},\qquad
+r_t=\begin{cases}0,&j_t\bmod16=0,\\s_t,&\text{otherwise.}\end{cases}$$
 
-## What else is checked
+The surface and its reset condition are both available in $j_t$. Thus $j_{t-1}$ supplies exactly the state needed at $t$. At the first position the initialized residue is zero.
 
-`make verify` runs this header's part of the suite in [`src/bf16wind.c`](../src/bf16wind.c): an encode and decode of a model file's first bytes compared exactly, the pin count, and the split under shifted sections.
+Keep the current frame fixed at hexadecimal `2A`. Its surface is decimal 39.
 
-## Licence
+| Original preceding frame, hex | Surface | Residue left for the next byte | Source decoded at `2A` |
+|---|---:|---:|---:|
+| `00` | 0 | 0 | 39 |
+| `10` | 30 | 0, because it resets | 39 |
+| `01` | 1 | 1 | 38 |
+| `2A` | 39 | 39 | 0 |
 
-Apache-2.0, like the rest of this repository. The header carries its own licence line, so it can travel alone.
+A nonzero surface can leave the same future residue as zero. A zero source can occur while that residue is nonzero. Forgetting which predecessor participates loses the distinction; reading the same adjacent occurrences in a different order does not.
+
+**Why a checkpoint fits in one byte.** The sixteen zero-syndrome frames all leave residue zero. Each of the other 240 frames leaves a different noncodeword surface. There are 241 reachable residues, so eight bits suffice. Fewer than eight cannot distinguish them. The same next frame decodes to a different source byte for each residue.
+
+The old `whole,pin` state additionally retains the absolute XOR prefix. Applying the same XOR change to both leaves all future input/output unchanged. Saving that history can be useful, but it is unnecessary for subsequent decoding alone.
+
+## Which omitted occurrences matter?
+
+Suppose a selection replaces the original predecessor $a$ with $b$, while keeping current frame $j$. The decoded source changes by
+
+$$r(a)\mathbin{\oplus}r(b).$$
+
+This is independent of $j$. Removing any run of frames affects the first retained byte after that run only when the old and new predecessor residues differ. Every later byte with its original predecessor decodes exactly.
+
+An omitted frame with zero syndrome leaves residue zero even if its surface is a nonzero codeword. Conversely, a frame with a zero decoded source can retain a nonzero residue. A zero source byte, a reset and an absent frame have different consequences. This also explains the observed damage bound. One changed frame affects its own surface and the next residue. No later output depends on it.
+
+All 256 framed bytes are admissible. The returned pin count records reset events. It cannot certify that a file arrived intact.
+
+## Other alphabets and orientations
+
+The argument needs no particular binary code. In any group, choose a bijective frame labelling and a reset set $A$. With prefix $W_t=W_{t-1}x_t$, anchor $P$, and surface $s_t=P^{-1}W_t$, let the anchor reset to $W_t$ exactly on $A$. Then
+
+$$x_t=r_{t-1}^{-1}s_t,\qquad
+r_t=\begin{cases}e,&s_t\in A,\\s_t,&s_t\notin A.\end{cases}$$
+
+Here $r=P^{-1}W$ and $e$ is the group identity. Multiplication order matters if the group is noncommutative. Replacing a predecessor with the same residue preserves the next value. The frame labelling and the selection do not supply permission to reverse the group product.
+
+For radix $B$, the additive group of residues modulo $B$ has $x_t=s_t-r_{t-1}\pmod B$. If $e\in A$, the number of future-distinct states is $B-|A|+1$. In decimal with resets at surfaces 0 and 5, surfaces 2,5,7 decode as 2,3,7. Delete the middle reset and the last value becomes 5. Retain it and its reset makes 7 available independently of the earlier 2. Changing which occurrences participate changes the required context.
+
+## Verify
+
+```sh
+make standalone
+make examples
+```
+
+[The C example](../examples/epoch_stream_example.c) checks all 65,536 states and 256 next source bytes per state, inverse decoding, the one-byte state, all 65,536 adjacent frame combinations and every replacement of a predecessor. It reads a 65,536-byte stream in reverse position order without checkpoints. The original 16,065 substitution trials, deletion trials, cold entry and all-zero stream remain.
+
+The one-in-sixteen reset rate applies to independent uniform byte input. All-zero input resets at every byte. No fixed reset spacing follows for other populations.
+
+`epoch_lens_split()` separately compares a decomposition with a specified canonical reference. Its returned codeword difference is exact. It does not inspect or authenticate an encoded stream.
+
+Apache-2.0. See [LICENSE](../LICENSE).

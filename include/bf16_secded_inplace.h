@@ -1,14 +1,13 @@
 /*
- * bf16_secded_inplace.h — Zero-Byte-Overhead Transverse Self-Authenticated SECDED
- *                         for bfloat16 Weight Memory (Freestanding C99)
+ * bf16_secded_inplace.h — single-bit correction for BF16 weight memory (C99)
  *
  * Overview:
  *   Protects the catastrophic upper 14 bits (sign, 8-bit exponent, top 5 mantissa bits)
  *   of every 16-weight bfloat16 block using ZERO extra bytes of storage, by storing a
- *   32-bit self-authenticated transverse SECDED + GF(16)-cubic parity codeword across
+ *   32-bit parity record with a CRC and GF(16) cubic checks across
  *   the 2 lowest mantissa bits (b0..b1) of its adjacent partner 16-weight block.
  *
- * Honest Engineering Trade-Off (Scope Guard):
+ * Precision and scope:
  *   - Storage overhead: 0 extra bytes (exact 16.0 bpw in-place layout).
  *   - Precision trade-off: repurposes the 2 least-significant mantissa bits (b0..b1) of
  *     each weight (a change of up to 3 parts in 128, 2.34%, leaving 5 mantissa bits — still
@@ -25,7 +24,7 @@
  *                       Satisfies (a^b^c)^3 ^ a^3 ^ b^3 ^ c^3 = (a^b)(b^c)(c^a) != 0 in GF(16)
  *                       across all C(16,3) = 560 distinct 3-weight triples!
  *   bits 23..30 ( 8b) : CRC8      = CRC-8 (poly 0x07, IV 0xA5) over RECT and bits 0..22
- *                       Nonzero IV catches all-zero memory wipes and partner parity tampering!
+ *                       Nonzero initialization detects the all-zero stored record.
  *   bit  31     ( 1b) : RECT      = parity of XOR_{k odd} ((W_blk[k] >> 2) & 0x2AAA): a 2x2
  *                       rectangle of flips (two weights, two bit positions) that changes
  *                       no row or column parity changes this bit whenever the two weights
@@ -34,7 +33,7 @@
  *                       this bit was reserved and the CRC covered 23 bits; data encoded
  *                       then reads as a corrupt code and must be encoded again.
  *
- * Four Exhaustive Outcomes:
+ * Reported outcomes (assumptions about faults still apply):
  *   BF16_ECC_CLEAN           (0): CRC8 valid, all syndromes 0 -> block untouched.
  *   BF16_ECC_REPAIRED        (1): CRC8 valid, 1-bit flip in bits [15:2] -> repaired bit-exact.
  *   BF16_ECC_MULTI_DETECTED  (2): CRC8 valid, a fault that is not one flip -> flagged. Every 2-bit

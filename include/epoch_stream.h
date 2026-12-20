@@ -1,19 +1,14 @@
 /*
- * epoch_stream.h — 1.000x Bijective Self-Pinned [8,4,4] Stream Framing Codec (C99)
+ * epoch_stream.h — byte stream framing with local decoding (C99)
  *
- * Honest Engineering Scope (Read First!):
- *   This is NOT free error correction on arbitrary bytes (Shannon's theorem requires
- *   redundancy for channel coding). It is a 1.000x (1 byte -> 1 byte) bijective
- *   framing & self-synchronizing boundary transducer over the extended [8,4,4] Hamming
- *   code RM(1,3):
- *     - Exact 1.000x byte-for-byte size (0 bytes overhead on wire/disk)
- *     - Natural headerless epoch-pinning at codeword density 16/256 = 1/16
- *     - O(1) random-access seek anywhere in a stream given a 2-byte checkpoint (whole, pin)
- *     - Deterministic codeword-slip detection (15/15 nonzero codeword slips detected)
- *       when comparing the carried coset leader (`aft`) against expected section projection
- *     - Exact split-view identity: FOR ^ AFT ^ UN == WHOLE for all 256 x 256 x 16 transitions
+ *   Emits one byte per source byte. Every framed byte is admissible, so
+ *   decoding cannot detect damage. A substitution affects at most that
+ *   byte and its successor. See docs/epoch_stream.md for the proof.
+ *   Future input/output depends on whole ^ pin. The previous framed byte
+ *   supplies this residue, so random access needs no saved checkpoint.
+ *   The existing two-byte state also retains the absolute XOR prefix.
  *
- * Non-Commuting Evaluation Order:
+ * Sequential update:
  *   Forward (encode):
  *     1. Update running XOR prefix: whole_t = whole_{t-1} ^ byte_t
  *     2. Form relative surface BEFORE updating pin: surface_t = whole_t ^ pin_{t-1}
@@ -40,7 +35,7 @@ extern "C" {
 
 typedef struct {
     uint8_t whole; /* Running XOR prefix of all bytes seen so far */
-    uint8_t pin;   /* Last attained [8,4,4] codeword-aligned anchor */
+    uint8_t pin;   /* Running prefix at the most recent zero-syndrome surface */
 } epoch_state_t;
 
 /* The [8,4,4] code: bits 0..6 hold a [7,4,3] Hamming code (not cyclic in this bit order) and bit 7
@@ -63,7 +58,7 @@ static inline uint8_t epoch_par8(uint8_t x) {
     return (uint8_t)(x & 1u);
 }
 
-/* Exact 4-bit syndrome in 0..15 (0 iff b is in EPOCH_CODEWORDS8). Zero lookup tables! */
+/* Four check bits, zero exactly on the sixteen codewords. */
 static inline uint8_t epoch_syndrome8(uint8_t b) {
     uint8_t s0 = epoch_par8((uint8_t)(b & 0xE1u));
     uint8_t s1 = epoch_par8((uint8_t)(b & 0xD2u));
@@ -77,7 +72,7 @@ static inline uint8_t epoch_syndrome8(uint8_t b) {
  *   wt 1 (8):  bit0 -> s=0x1 (0x01), bit1 -> s=0x2 (0x02), bit2 -> s=0x4 (0x04), bit3 -> s=0x8 (0x08),
  *              bit4 -> s=0xE (0x10), bit5 -> s=0xD (0x20), bit6 -> s=0xB (0x40), bit7 -> s=0x7 (0x80)
  *   wt 2 (7):  s=0x3 -> 0x03, s=0x5 -> 0x05, s=0x6 -> 0x06, s=0x9 -> 0x09,
- *              s=0xA -> 0x0A, s=0xC -> 0x0C, s=0xF -> 0x11 (0x10 ^ 0x01: 0xE ^ 0x1 = 0xF!) */
+ *              s=0xA -> 0x0A, s=0xC -> 0x0C, s=0xF -> 0x11. */
 static const uint8_t EPOCH_LEADER8[16] = {
     0x00u, /* s=0x0: wt 0 */
     0x01u, /* s=0x1: bit 0 */
@@ -102,6 +97,24 @@ static inline void epoch_init(epoch_state_t *st) {
     st->pin = 0u;
 }
 
+/* Exact inverse of the framed-byte labelling. */
+static inline uint8_t epoch_surface(uint8_t j) {
+    return (uint8_t)(EPOCH_CODEWORDS8[j >> 4] ^ EPOCH_LEADER8[j & 15u]);
+}
+
+/* The only state needed by the next input/output. All zero-syndrome
+ * frames leave residue zero, including nonzero codeword surfaces. */
+static inline uint8_t epoch_residue_after(uint8_t j) {
+    return (j & 15u) ? epoch_surface(j) : 0u;
+}
+
+/* Decode source position k from framed[k] and framed[k-1].
+ * At k == 0 use previous = 0 for a stream begun with epoch_init().
+ * Both bytes must belong to the original adjacent occurrences. */
+static inline uint8_t epoch_decode_from_previous(uint8_t previous, uint8_t current) {
+    return (uint8_t)(epoch_surface(current) ^ epoch_residue_after(previous));
+}
+
 /* Encode one source byte -> one framed byte J = (info4 << 4) | syn4.
  * Returns 1 if an epoch pin event occurred (syn4 == 0), else 0. */
 static inline int epoch_encode_byte(epoch_state_t *st, uint8_t src, uint8_t *out_j) {
@@ -121,8 +134,7 @@ static inline int epoch_encode_byte(epoch_state_t *st, uint8_t src, uint8_t *out
 /* Decode one framed byte J -> exact original source byte. */
 static inline int epoch_decode_byte(epoch_state_t *st, uint8_t j, uint8_t *out_src) {
     uint8_t syn = (uint8_t)(j & 0x0Fu);
-    uint8_t info4 = (uint8_t)(j >> 4);
-    uint8_t surface = (uint8_t)(EPOCH_CODEWORDS8[info4] ^ EPOCH_LEADER8[syn]);
+    uint8_t surface = epoch_surface(j);
     uint8_t new_whole = (uint8_t)(surface ^ st->pin);
     *out_src = (uint8_t)(new_whole ^ st->whole);
     st->whole = new_whole;
@@ -150,11 +162,12 @@ static inline size_t epoch_decode_buf(epoch_state_t *st, const uint8_t *src, uin
     return pins;
 }
 
-/* Law-4 Codeword-Slip Detector:
+/* Compare a decomposition with its specified reference:
  * Given a reference transition (whole, delta) and a shifted section_idx in 0..15,
  * decomposes into (fwd, aft, un) obeying fwd ^ aft ^ un == whole and syndrome(un) == 0.
  * Any nonzero codeword slip k = EPOCH_CODEWORDS8[section_idx] shifts BOTH aft and un by k;
- * comparing aft against canonical EPOCH_LEADER8[syndrome(delta)] catches 15/15 nonzero slips! */
+ * comparing aft with EPOCH_LEADER8[syndrome(delta)] returns that k.
+ * This separate function does not inspect corruption of a framed stream. */
 static inline uint8_t epoch_lens_split(
     uint8_t whole,
     uint8_t delta,

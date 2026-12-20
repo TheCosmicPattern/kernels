@@ -1,49 +1,15 @@
-Exact Arithmetic Kernels for Neural Network Weights
+Kernels
 Copyright 2026 TheCosmicPattern (https://github.com/TheCosmicPattern)
 
-Licensed under the Apache License, Version 2.0 (see LICENSE).
+Licensed under the Apache License, Version 2.0. See LICENSE.
 
-Defensive Public Prior-Art Disclosure (Anti-Monopolization Notice):
-All algorithms, identities, encodings and verification routines in this
-repository are published openly as permanent public prior art (including for
-the purposes of 35 U.S.C. § 102, EPC Article 54, and international
-equivalents), so that anyone across science, mathematics, hardware and
-software may freely implement, adapt and build upon them without restriction
-or third-party patent monopolization. This covers in particular what is disclosed here:
+The source, mathematical arguments, encodings and verification programs are
+published for use and further development under that licence. Publication
+records the disclosed work and its history. This notice makes no determination
+about third-party patent claims. The patent grant and its conditions are those
+in Section 3 of the licence.
 
-  - relative-exponent row winding for lossless bfloat16 storage with O(1) row
-    access, and a carry-save accumulator over the packed rows;
-  - multi-stage carry-save exact integer dot products with sticky tail
-    accumulation and certified-rounding early exit;
-  - zero-overhead GF(16) cubic single-error-correcting / double-error-detecting
-    codes carried in the two lowest mantissa bits of each weight, with a
-    partner-CRC8 check;
-  - order-carrying rotation hash pyramids over Mersenne widths for divide-free
-    and multiply-free shard tamper localization;
-  - bijective [8,4,4] framing of a byte stream with a two-byte entry state;
-  - two-stage mean-centered Cauchy-Schwarz prescreening of the rows that can
-    be the argmax of a matrix-vector product, with rigorous rounding bounds and
-    exact settlement of the survivors;
-  - multiply-on-demand interval-certified exponent-tier bfloat16 by float32
-    matrix-vector argmax in a zero-float 640-bit signed integer accumulator.
-
-Other methods of the same body of work (gap-space repacking, parity-folded
-rotary position indexing) are not disclosed in this repository and are not
-covered by this notice here.
-
-Under Section 3 of the Apache License 2.0, any patent license granted
-hereunder terminates automatically for any entity that initiates patent
-litigation alleging that this Work infringes a patent.
-
-Third-party model weights:
-This repository contains NO model weights. The measurements reported here were
-taken against publicly distributed checkpoints obtained separately, each under
-its own licence and each excluded from version control (see .gitignore):
-
-  - SmolLM2-135M-Instruct and SmolLM2-1.7B-Instruct (HuggingFaceTB)
-  - Qwen3-0.6B (4-bit) (Qwen / Alibaba Cloud)
-  - DeepSeek-V2-Lite-Chat (4-bit) (DeepSeek)
-
-No weight data, derived weight data, or model output is redistributed here.
-Reproducing the reported measurements requires downloading those checkpoints
-from their own publishers under their own terms.
+No model weights are distributed. Historical measurements used separately
+obtained SmolLM2-135M-Instruct, SmolLM2-1.7B-Instruct, Qwen3-0.6B 4-bit and
+DeepSeek-V2-Lite-Chat 4-bit checkpoints under their respective licences.
+Reproduction requires obtaining those inputs from their publishers.

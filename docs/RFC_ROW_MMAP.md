@@ -1,15 +1,14 @@
-# RFC: Companion Zero-Copy Lossless 13-Bit BF16 Row-Mmap Layout (`bf16_wind13`)
+# Proposal for lossless BF16 rows at fixed offsets
 
-> **Target Ecosystems:** `huggingface/safetensors` (Discussion / Companion Spec) & `ml-explore/mlx` (Custom Packed Dtype / Bandwidth Companion)
-> **Hard Compatibility Rule:** **Zero breaking changes to `.safetensors` core format.** `safetensors` intentionally stays minimal and zero-copy; this RFC proposes a *companion row-mmap layout* (`~18.7%` smaller than raw BF16, `0.0` bit error, $O(1)$ random-access row seek) for weight distribution, LoRA base checkpoints, and CPU/NVMe bandwidth reduction.
+This proposes a companion layout for safetensors and MLX, with no change to the existing tensor format. Each applicable row has a known byte offset and reconstructs every original weight bit. A 576-column row uses 18.66% fewer bytes. The companion package and fused Metal implementation are proposals.
 
 ---
 
-## 1. The Problem: Why Generic Compression Breaks Zero-Copy Weight `mmap`
+## 1. What direct row access needs
 
 IEEE-754 `bfloat16` stores `[sign:1 | exp:8 | mant:7] = 16 bits/weight`.
-- Standard archive compressors (`zstd`, `gzip`, `lz4`) shrink BF16 checkpoints by `18–22%`, **but destroy `O(1)` random-access row `mmap`**: reading row `r` of a weight matrix requires decompressing a stream or block first, allocating temporary RAM, and copying.
-- Conversely, lossy quantization (`Q4`, `FP8`, `NF4`) saves memory **but alters weights**, which breaks exact reproducibility, bit-exact CI checks, and lossless base-weight distribution for LoRA fine-tuning.
+- The compressed streams measured below have no row index. Reading a row requires decoding preceding compressed data. Independently indexed blocks can provide bounded random access with their own index, decode and storage costs.
+- Lossy quantization changes weights. This proposal instead retains every weight bit and packs rows independently, so no preceding row needs decoding.
 
 ## 2. Structural Observation on Real Trained BF16 Weights
 
@@ -25,7 +24,7 @@ Store one 1-byte `min_exp` per row followed by `K` contiguous 13-bit descriptors
 desc13 = (sign << 12) | ((exp - min_exp) << 7) | mantissa
 row_bytes(K) = 1 + ceil(13 * K / 8)
 ```
-- **Bit-exact lossless bijection** (`0.0` bit error, `0.0` perplexity change) whenever `max_exp - min_exp <= 31`.
+- **Bit-exact reconstruction** whenever `max_exp - min_exp <= 31`. The codec does not change reconstructed weights; this is not a separate model-quality measurement.
 - **Strict safety fallback:** Any row with `span > 31` returns `BF16_WIND13_ERR_SPAN_OVERFLOW` (`INAPPLICABLE`) — never silently clamps or corrupts an outlier.
 - **$O(1)$ random-access row offset:** Row `r` starts at byte `r * row_bytes(K)` directly inside an `mmap` buffer — zero decompression table, zero entropy decoder, zero header per block.
 - **Optional zero-byte-overhead ECC (`bf16_secded_inplace`):** The two lowest mantissa bits of each weight can optionally carry transverse `GF(16)` cubic parity (`560/560` weight-3 separation) for silent-data-corruption detection on disk/NVMe. That option is **not lossless**: it replaces those two bits of every weight.
@@ -43,16 +42,16 @@ row_bytes(K) = 1 + ceil(13 * K / 8)
 
 On the whole of `SmolLM2-135M-Instruct` (all 211 2D tensors, `268,959,744` bytes), measured on 2026-12-02 by `tools/compare_compressors.py` in the kernels repository: `bf16_wind13` `13.0122` bits per weight, `zlib -9` `12.7084`, `lzma` `11.3380`.
 
-*Honest trade-off:* `zstd -3` achieves `0.54` bpw tighter archival compression via entropy coding over the narrow 6–7 octave peak, whereas `bf16_wind13` preserves fixed-stride $O(1)$ row `mmap`, is one header of about 230 lines of zero-libc/zero-float/zero-mul C99, and unpacks on the fly in registers (ideal for CPU/NVMe streaming and Metal fused dequant/unpack kernels in MLX).
+In this measurement, `zstd -3` used 0.54 fewer bits per weight. The row winding instead retains a fixed stride and bounded integer decoding per weight. A fused consumer could use that representation without materializing the whole matrix; the proposed Metal consumer remains unimplemented.
 
 ### Live Random-Row `mmap` Probe (`50,000` Random Row Seeks on `SmolLM2-1.7B`, `16,384 × 576`)
 - **Raw BF16 `mmap` slice:** `0.018 µs / row` (`18,874,368` bytes mapped)
 - **`bf16_wind13` `mmap` + register unpack:** **`0.776 µs / row`**, **`3,522,560` bytes (`18.66%`) saved**, **`chk_match = 1` (`0` bit errors across all `50,000` random rows)**
-- **`zstd -3` / `gzip -1`:** Cannot perform $O(1)$ random-row `mmap` without full stream/frame decompression.
+- **`zstd -3` / `gzip -1`:** These measured streams had no independently indexed row access.
 
 ## 5. Minimal Integration Path (Zero Core-Spec Disruption)
 
 *Status: proposed, not built. What exists today is the single header and the `bf16wind` program in this repository; the package and the Metal prototype below are the proposal.*
 
 1. **Companion Python/C package (`bf16-wind13`):** Reads any standard `.safetensors` file, converts applicable 2D BF16 tensors to fixed-stride `.bf16w13` rows (passing non-BF16 or `span > 31` tensors through untouched), and exposes `mmap`-backed row slicing.
-2. **Optional MLX Metal prototype:** One 13-bit bit-unpack kernel inside a Metal matmul tile cuts BF16 memory-bandwidth traffic by `18.7%` with zero accuracy loss on Apple Silicon unified memory.
+2. **Optional MLX Metal prototype:** Decode the fixed-stride rows within a matrix-multiply tile. Compare actual traffic, throughput and outputs with the unpacked-weight computation; packed size alone establishes no speedup.

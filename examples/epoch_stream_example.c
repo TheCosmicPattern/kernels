@@ -1,6 +1,6 @@
 /*
  * epoch_stream_example.c -- the smallest program that uses epoch_stream.h,
- * and the run behind every line of docs/epoch_stream.md.
+ * with checks for the relations in docs/epoch_stream.md.
  *
  *   cc -std=c99 -O2 -Wall -Wextra -Werror -Iinclude -o epoch_stream_example \
  *      examples/epoch_stream_example.c && ./epoch_stream_example
@@ -57,9 +57,16 @@ int main(void) {
             uint8_t seen[256] = {0};
             for (int b = 0; b < 256; ++b) {
                 epoch_state_t s = { (uint8_t)whole, (uint8_t)pin };
-                uint8_t j;
+                epoch_state_t d = s;
+                epoch_state_t compact = { (uint8_t)(whole ^ pin), 0 };
+                uint8_t j, decoded, from_compact;
                 epoch_encode_byte(&s, (uint8_t)b, &j);
                 if (seen[j]++) bijective = 0;
+                epoch_decode_byte(&d, j, &decoded);
+                epoch_decode_byte(&compact, j, &from_compact);
+                if (decoded != b || from_compact != b ||
+                    d.whole != s.whole || d.pin != s.pin ||
+                    (compact.whole ^ compact.pin) != (s.whole ^ s.pin)) bijective = 0;
             }
         }
     all &= line(bijective, "in each of the 65,536 states the 256 source bytes give 256 different framed bytes");
@@ -75,6 +82,51 @@ int main(void) {
     epoch_decode_buf(&st, framed + cut, back, N - cut);
     all &= line(memcmp(src + cut, back, N - cut) == 0,
                 "decoding from byte 40000 with the two saved state bytes returns the rest exactly");
+    for (size_t i = N; i-- > 0;)
+        back[i] = epoch_decode_from_previous(i ? framed[i-1] : 0u, framed[i]);
+    all &= line(memcmp(src, back, N) == 0,
+                "every byte read in reverse position order using its original predecessor, no checkpoints");
+
+    /* Every previous and current frame, including pins and nonzero surfaces.
+     * The old sequential decoder supplies an independent comparison. */
+    int local = 1;
+    uint8_t reachable[256] = {0};
+    for (unsigned a = 0; a < 256; ++a) {
+        epoch_state_t initial = {0,0};
+        uint8_t discarded;
+        epoch_decode_byte(&initial, (uint8_t)a, &discarded);
+        uint8_t r = (uint8_t)(initial.whole ^ initial.pin);
+        reachable[r] = 1;
+        if (r != epoch_residue_after((uint8_t)a)) local = 0;
+        for (unsigned b = 0; b < 256; ++b) {
+            epoch_state_t next = initial;
+            uint8_t expected;
+            epoch_decode_byte(&next, (uint8_t)b, &expected);
+            if (epoch_decode_from_previous((uint8_t)a, (uint8_t)b) != expected) local = 0;
+        }
+    }
+    unsigned distinct = 0;
+    for (unsigned r = 0; r < 256; ++r) distinct += reachable[r];
+    all &= line(local && distinct == 241,
+                "65536 adjacent frames agree; 241 future-distinct residues fit in one checkpoint byte");
+    all &= line(epoch_decode_from_previous(0x00u,0x2Au) == 39u &&
+                epoch_decode_from_previous(0x10u,0x2Au) == 39u &&
+                epoch_decode_from_previous(0x01u,0x2Au) == 38u &&
+                epoch_decode_from_previous(0x2Au,0x2Au) == 0u,
+                "fixed frame 2A: reset at a nonzero surface, changed source and a zero source remain distinct");
+
+    /* An omitted predecessor can be replaced exactly iff its residue agrees
+     * with the newly adjacent predecessor. Check changing both participants. */
+    int selection = 1;
+    for (unsigned a = 0; a < 256; ++a) for (unsigned b = 0; b < 256; ++b) {
+        uint8_t error = (uint8_t)(epoch_residue_after((uint8_t)a) ^ epoch_residue_after((uint8_t)b));
+        uint8_t first = epoch_decode_from_previous((uint8_t)a, 0x87u);
+        uint8_t second = epoch_decode_from_previous((uint8_t)b, 0x87u);
+        if ((uint8_t)(first ^ second) != error ||
+            ((first == second) != (error == 0))) selection = 0;
+    }
+    all &= line(selection,
+                "changing a retained predecessor preserves the next source exactly when the residues agree");
 
     /* The tables: sixteen codewords, each with syndrome 0 and its index in the
      * top four bits; sixteen leaders, each the lightest byte with its syndrome. */
@@ -108,7 +160,7 @@ int main(void) {
 
     /* ---- Part 2: the edges ------------------------------------------------ */
     /* One framed byte damaged in transit. Nothing flags it. How much of the
-     * decoded stream is wrong? Every non-zero mask at 64 positions. */
+     * decoded stream is wrong? Every non-zero mask at 63 positions. */
     epoch_init(&st);
     epoch_encode_buf(&st, src, framed, N);
     int worst = 0, least = N, total_trials = 0;

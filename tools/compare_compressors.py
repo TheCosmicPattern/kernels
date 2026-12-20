@@ -12,10 +12,9 @@ Standard library only. It reads the 2D bfloat16 tensors of the files, as
   - zlib at level 9 and lzma at its default preset, each over all the tensors'
     bytes joined in file order, as an archive would hold them.
 
-zlib and lzma give up random access to a row: reading row r means
-decompressing what comes before it. The winding keeps row r at r times a fixed
-stride. That is the trade the front page describes, and this script measures
-only the size half of it.
+These compressed streams have no row index. This script compares size.
+The winding has a fixed stride within each tensor. An archive with separately
+indexed compressed blocks would have a different access and storage cost.
 """
 import json
 import lzma
@@ -26,33 +25,49 @@ import zlib
 
 def tensors(path):
     with open(path, "rb") as f:
-        n = struct.unpack("<Q", f.read(8))[0]
-        if n > 100_000_000:
+        length = f.read(8)
+        if len(length) != 8:
+            raise ValueError(f"{path}: missing header length")
+        n = struct.unpack("<Q", length)[0]
+        if n == 0 or n > 100_000_000:
             raise SystemExit(f"{path}: header length {n} is not plausible")
-        header = json.loads(f.read(n))
+        raw_header = f.read(n)
+        if len(raw_header) != n:
+            raise ValueError(f"{path}: truncated header")
+        header = json.loads(raw_header)
+        if not isinstance(header, dict):
+            raise ValueError(f"{path}: header must be an object")
         base = 8 + n
         f.seek(0, 2)
         size = f.tell()
         for name, t in header.items():
-            if name == "__metadata__" or t.get("dtype") != "BF16" or len(t.get("shape", ())) != 2:
+            if name == "__metadata__":
+                continue
+            if not isinstance(t, dict):
+                raise ValueError(f"{path}: {name} is not a tensor object")
+            if t.get("dtype") != "BF16" or len(t.get("shape", ())) != 2:
                 continue
             rows, cols = t["shape"]
             a, b = t["data_offsets"]
+            if any(type(v) is not int or v < 0 for v in (rows, cols, a, b)):
+                raise ValueError(f"{path}: {name} has invalid dimensions or offsets")
             if not (0 <= a <= b and base + b <= size and b - a == rows * cols * 2):
                 print(f"skipped {name}: byte range not as declared", file=sys.stderr)
                 continue
             f.seek(base + a)
-            yield name, rows, cols, f.read(b - a)
+            data = f.read(b-a)
+            if len(data) != b-a:
+                raise ValueError(f"{path}: {name} was truncated during reading")
+            yield name, rows, cols, data
 
 
 def wind13_bytes(data, rows, cols):
     stride = 1 + (13 * cols + 7) // 8
     total = 0
-    words = memoryview(data).cast("H")
     for r in range(rows):
-        row = words[r * cols:(r + 1) * cols]
-        exps = [(w >> 7) & 0xFF for w in row]
-        total += stride if max(exps) - min(exps) <= 31 else 2 * cols
+        row = memoryview(data)[2*r*cols:2*(r+1)*cols]
+        exps = [(w >> 7) & 0xFF for (w,) in struct.iter_unpack("<H", row)]
+        total += stride if not exps or max(exps) - min(exps) <= 31 else 2 * cols
     return total
 
 

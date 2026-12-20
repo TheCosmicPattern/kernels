@@ -3,35 +3,35 @@
 ## Execution & threat model
 
 - **Dependencies.** The headers include `<stddef.h>` and `<stdint.h>` only.
-  `src/bf16wind.c` and the examples add the C standard library for printing,
-  timing and reading a file; `tools/compare_compressors.py` uses Python's
-  standard library only. Nothing links a third-party library.
+  Examples use the C library. The CLI and measurement programs additionally
+  use POSIX mapping and timing. Compression comparison and file-tool fixtures
+  use standard-library Python. The optional hidden-state generator needs NumPy.
 - **No model weights are distributed.** This repository contains no checkpoint
   data (see `.gitignore` and `NOTICE`). The measurements on the front page were
   taken against publicly distributed checkpoints obtained separately under
   their own licences.
-- **Checkpoints are untrusted input.** `bf16wind verify` reads a
-  `.safetensors` file's first eight bytes as the length of its header, skips
-  the header without parsing it, and reads `256 × 576` weights after it. A
-  header length over 100,000,000 bytes, a failed seek or a short read makes it
-  use generated weights instead and say so on its first line. `bf16wind inspect`
-  reads the header length, refuses one that does not fit the file, reads only
-  what the JSON header needs (each tensor's dtype, shape and byte range), and
-  skips any tensor whose byte range lies past the end of the file or does not
-  match its shape; a malformed file of each kind was run through it on
-  2026-12-02. `bf16wind pack` and `unpack` read the raw files they are given
-  and stop at a short read. `tools/compare_compressors.py` checks the same
-  ranges. If you find a read that is not bounded, that is a bug worth reporting
-  (see below).
-- **Deterministic local computation.** Nothing here opens a socket, runs a
-  shell command or loads code at run time.
+- **Checkpoints are untrusted input.** The CLI and matrix tools use the same
+  bounded tensor scanner. It checks supported field sizes and byte ranges,
+  refuses overflowing shapes and ranks above eight, and distinguishes keys
+  from metadata values. It is not a complete format validator; see
+  [its exact limits](docs/safetensors_locate.md). An explicitly supplied invalid
+  verification model is refused. Only an absent default model permits the
+  labelled synthetic fallback.
+- **File lifetime and byte order.** Mapped inputs must remain unchanged while
+  in use. Disk BF16 and binary32 values are interpreted as little-endian.
+  Matrix inputs must contain complete nonempty rows. Conversion validates
+  dimensions and exact file size, refuses an input/output alias and checks
+  writes and close. A failed write can leave a partial destination, which
+  must not be used as a completed conversion.
+- **Scope of execution.** Computation headers perform no file or network I/O.
+  Test programs launch the repository's compiled tools on temporary fixtures.
 - **Compiled artifacts are not committed.** CI builds from source and runs the
   checks; the tree holds source only.
 
 ## The error-correction code is not a security mechanism
 
 `bf16_secded_inplace.h` detects and repairs **random bit corruption** — bit
-rot, a bad DMA, a truncated download — and will catch a careless edit. It is
+rot or a bad DMA under the fault assumptions on its page. It is
 **not** cryptographic. It has no key, it is not collision-resistant, and an
 adversary who can write to a file can recompute it. Its page says what it does
 beyond two flipped bits in a block. The same applies to the `mersenne_tess.h`

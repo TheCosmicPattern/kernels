@@ -14,10 +14,10 @@
  * again by name with st_locate and checks the two agree; it also checks that
  * the located byte ranges tile the tensor-data region exactly, with no gap and
  * no overlap (which the safetensors format guarantees). It prints the tensor
- * count, the bytes covered, whether the checks held, and the locate rate.
+ * count, the bytes covered, whether the checks held, and the enumeration rate.
  *
- * This tool uses POSIX mmap and clock_gettime and is not part of the C99 CI
- * gate (the header and its example are).
+ * This tool uses POSIX mmap and clock_gettime. The Makefile's tools and
+ * check-tools targets build it and exercise it on small generated files.
  */
 #if !defined(_POSIX_C_SOURCE) && !defined(__APPLE__)
 #define _POSIX_C_SOURCE 199309L
@@ -38,8 +38,9 @@
 typedef struct { uint64_t begin, end; } range_t;
 
 static int cmp_range(const void *a, const void *b) {
-    uint64_t ba = ((const range_t *)a)->begin, bb = ((const range_t *)b)->begin;
-    return (ba < bb) ? -1 : (ba > bb) ? 1 : 0;
+    const range_t *x = a, *y = b;
+    if (x->begin != y->begin) return x->begin < y->begin ? -1 : 1;
+    return x->end < y->end ? -1 : x->end > y->end;
 }
 
 static double now_s(void) {
@@ -52,7 +53,7 @@ static int measure_one(const char *path) {
     int fd = open(path, O_RDONLY);
     if (fd < 0) { fprintf(stderr, "cannot open %s\n", path); return 1; }
     struct stat sb;
-    if (fstat(fd, &sb) != 0 || sb.st_size <= 0) { close(fd); fprintf(stderr, "cannot stat %s\n", path); return 1; }
+    if (fstat(fd, &sb) != 0 || sb.st_size <= 0 || (uintmax_t)sb.st_size > SIZE_MAX) { close(fd); fprintf(stderr, "cannot stat %s\n", path); return 1; }
     size_t len = (size_t)sb.st_size;
     const uint8_t *buf = (const uint8_t *)mmap(NULL, len, PROT_READ, MAP_PRIVATE, fd, 0);
     close(fd);
@@ -73,20 +74,22 @@ static int measure_one(const char *path) {
     size_t cur = 0u;
     st_tensor t;
     int locate_agrees = 1;
-    char name[256];
     st_status_t s;
     while ((s = st_next(buf, len, &cur, &t)) == ST_OK) {
-        if (nt == cap) { cap *= 2u; range_t *g = (range_t *)realloc(rs, cap * sizeof *rs); if (!g) { free(rs); munmap((void *)buf, len); return 1; } rs = g; }
+        if (nt == cap) {
+            if (cap > SIZE_MAX / sizeof(*rs) / 2u) { free(rs); munmap((void *)buf,len); return 1; }
+            cap *= 2u;
+            range_t *g = realloc(rs,cap*sizeof(*rs));
+            if (!g) { free(rs); munmap((void *)buf,len); return 1; }
+            rs = g;
+        }
         rs[nt].begin = t.begin;
         rs[nt].end = t.end;
         ++nt;
-        if (t.name_len < sizeof name) {
-            memcpy(name, t.name, t.name_len);
-            name[t.name_len] = '\0';
-            st_tensor u;
-            if (st_locate(buf, len, name, t.name_len, &u) != ST_OK || u.begin != t.begin || u.end != t.end)
-                locate_agrees = 0;
-        }
+        st_tensor u;
+        if (st_locate(buf,len,t.name,t.name_len,&u) != ST_OK ||
+            u.begin != t.begin || u.end != t.end || u.rank != t.rank || u.dtype != t.dtype)
+            locate_agrees = 0;
     }
     if (s != ST_NOT_FOUND) {
         fprintf(stderr, "%s: enumeration stopped with status %d\n", path, (int)s);
@@ -103,9 +106,9 @@ static int measure_one(const char *path) {
         covered += rs[i].end - rs[i].begin;
         cursor = rs[i].end;
     }
-    if (nt > 0u && cursor != (uint64_t)len) tiles = 0;
+    if (cursor != (uint64_t)len) tiles = 0;
 
-    /* Pass 2: time the locate of a spread of names (re-enumerate, repeated). */
+    /* Time repeated enumeration. Named lookup was checked above, not timed. */
     const int reps = 200;
     double t0 = now_s();
     uint64_t sink = 0u;
@@ -124,7 +127,7 @@ static int measure_one(const char *path) {
            (unsigned long long)((uint64_t)len - data_base), (unsigned long long)covered);
     printf("  locate==enumerate      : %s\n", locate_agrees ? "yes, for every tensor" : "NO -- MISMATCH");
     printf("  ranges tile data region: %s\n", tiles ? "yes, no gap and no overlap" : "NO -- gap or overlap");
-    printf("  locate rate            : %.1f ns/tensor (%.2f M tensors/s), (void)%llu\n",
+    printf("  enumeration rate       : %.1f ns/tensor (%.2f M tensors/s), checksum %llu\n",
            per * 1e9, per > 0.0 ? 1e-6 / per : 0.0, (unsigned long long)sink);
 
     free(rs);

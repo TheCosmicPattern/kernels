@@ -78,14 +78,14 @@ int main(void) {
     all &= line(exact_ok && float_differs,
                 "three terms, six orders: exact is 2^-41 in all six; float32 is not");
 
-    /* ---- Part 1b: every evaluation tree, as a cleave ------------------- */
+    /* ---- Part 1b: every evaluation tree and its rounding residual ------ */
     /* A sequential order fixes only which term comes first. Three terms can
      * also be added as a + (b + c): 6 orders x 2 bracketings = 12 ordered
-     * evaluation trees. For each, the float32 result is the image (FOR) and
-     * what it dropped is the residual (UN), computed by this header as the
+     * evaluation trees. For each, the float32 result and its exact residual
+     * are retained together. The residual is computed by this header as the
      * exact dot product of the three terms and minus the float result, so the
-     * residual is carried exactly and not estimated. The cleave holds when
-     * FOR + UN is the exact sum, in every tree. */
+     * residual is carried exactly and not estimated. Rounded value plus
+     * residual must equal the exact sum in every tree. */
     int trees = 0, float_zero = 0, float_exact = 0, cleave_ok = 1;
     for (int p = 0; p < 6; ++p) {
         for (int br = 0; br < 2; ++br) {
@@ -102,7 +102,7 @@ int main(void) {
                 printf("tree (t%d + t%d) + t%d   ", order[p][0], order[p][1], order[p][2]);
             else
                 printf("tree t%d + (t%d + t%d)   ", order[p][0], order[p][1], order[p][2]);
-            printf("exact % .6e = FOR % .6e + UN % .6e\n", want, (double)img, un);
+            printf("exact % .6e = rounded % .6e + residual % .6e\n", want, (double)img, un);
             if ((double)img + un != want) cleave_ok = 0;
             ++trees;
             if ((double)img == 0.0) ++float_zero;
@@ -111,7 +111,7 @@ int main(void) {
     }
     printf("12 evaluation trees: float32 gives 0 in %d and 2^-41 in %d\n", float_zero, float_exact);
     all &= line(trees == 12 && cleave_ok && float_zero == 8 && float_exact == 4,
-                "three terms, 12 evaluation trees: exact = FOR + UN in all 12; float32 drops 2^-41 in 8");
+                "three terms, 12 trees: rounded value + residual is exact; float32 drops 2^-41 in 8");
 
     /* ---- Part 2: the edges, executed ------------------------------------ */
     exact_f40_t out = pow2(7, 0);            /* a marker: must survive every refusal */
