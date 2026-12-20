@@ -2,6 +2,7 @@
 """Exercise the shipped executables on complete and malformed small files."""
 import importlib.util
 import json
+import math
 from pathlib import Path
 import struct
 import subprocess
@@ -135,6 +136,43 @@ class FileTools(unittest.TestCase):
         packed.write_bytes(b"keep")
         self.run_tool("bf16wind", "pack", raw, packed, 1, 2, success=False)
         self.assertEqual(packed.read_bytes(), b"keep")
+
+    @unittest.skipUnless(importlib.util.find_spec("numpy"), "optional NumPy generator")
+    def test_hidden_states_on_a_synthetic_layer(self):
+        config = {"num_hidden_layers": 1, "hidden_size": 2,
+                  "num_attention_heads": 1, "num_key_value_heads": 1,
+                  "rms_norm_eps": 1e-5, "rope_theta": 10000}
+        (self.base / "config.json").write_text(json.dumps(config))
+        header, data = {}, bytearray()
+
+        def add(name, shape, words):
+            begin = len(data)
+            data.extend(struct.pack("<" + "H"*len(words), *words))
+            header[name] = {"dtype": "BF16", "shape": shape,
+                            "data_offsets": [begin, len(data)]}
+
+        # Two query embeddings differ. Zero projections leave both unchanged
+        # through this layer, so final RMS normalization has a direct oracle.
+        add("model.embed_tokens.weight", [1002, 2],
+            [0]*2000 + [0x3F80, 0xBF80, 0x4000, 0xC000])
+        for name in ("input_layernorm.weight", "post_attention_layernorm.weight"):
+            add("model.layers.0." + name, [2], [0x3F80]*2)
+        for name in ("self_attn.q_proj.weight", "self_attn.k_proj.weight",
+                     "self_attn.v_proj.weight", "self_attn.o_proj.weight",
+                     "mlp.gate_proj.weight", "mlp.up_proj.weight", "mlp.down_proj.weight"):
+            add("model.layers.0." + name, [2, 2], [0]*4)
+        add("model.norm.weight", [2], [0x3F80]*2)
+        tensor_file(self.base / "model.safetensors", header, data)
+        output = self.base / "hidden.f32"
+        run = subprocess.run(
+            [sys.executable, str(ROOT / "tools/hidden_states.py"),
+             str(self.base), str(output), "2"], capture_output=True, text=True, timeout=30)
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        actual = struct.unpack("<4f", output.read_bytes())
+        expected = (1/math.sqrt(1+1e-5), -1/math.sqrt(1+1e-5),
+                    2/math.sqrt(4+1e-5), -2/math.sqrt(4+1e-5))
+        for a, e in zip(actual, expected):
+            self.assertAlmostEqual(a, e, delta=2e-7)
 
 
 if __name__ == "__main__":
