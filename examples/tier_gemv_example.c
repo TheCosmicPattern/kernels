@@ -180,6 +180,22 @@ int main(void) {
                     "bfloat16 Inf and float32 NaN refused cleanly with TG_ERR_NONFINITE");
     }
 
+    /* Opposite 2^100 tiles leave +2^-31 or -2^-31. Swapping the two
+       low exponents leaves both local F40 rounding states unchanged. */
+    for (unsigned swap = 0; swap < 2; ++swap) {
+        const uint16_t w[] = {0x3f80, 0x3f80, 0xbf80, 0xbf80};
+        const uint32_t x[] = {227u<<23, (97u-swap)<<23, 227u<<23, (96u+swap)<<23};
+        tg_dot_t a = {0}, b = {0};
+        if (tg_dot_append_bits(&a, w, x, 2) != TG_OK ||
+            tg_dot_append_bits(&b, w+2, x+2, 2) != TG_OK) return 1;
+        tg_dot_t reverse = b;
+        if (tg_dot_merge(&reverse, &a) != TG_OK || tg_dot_merge(&a, &b) != TG_OK ||
+            reverse.count != 4 || a.count != 4 || tg_i640_cmp(&a.sum, &reverse.sum) != 0)
+            return 1;
+        if (tg_i640_to_f64_bits(&a.sum) != (((uint64_t)swap << 63) | (UINT64_C(992)<<52)))
+            return 1;
+    }
+
     /* ---- 6. Independent chunks, cancellation and the count boundary ---- */
     {
         static uint16_t w[8192];

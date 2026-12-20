@@ -11,7 +11,7 @@ The sum of `W[j] × X[j]` over one row, where
 - `W` is an array of **bfloat16 bit patterns** (`uint16_t`: 1 sign bit, 8 exponent bits, 7 mantissa bits), and
 - `X` is an array of `exact_f40_t`, a sign, a 16-bit exponent and a 40-bit significand, which `exact_f40_from_f32_bits()` builds from the bits of a `float`.
 
-The sum is formed exactly, in integers, and rounded **once**, to nearest-even, to a 40-bit significand. Because nothing is rounded before the end, the result does not depend on the order of the columns. But equal rounded results need not have equal exact sums; [selection among rows](argmax_prescreen.md#what-do-the-missing-rows-tell-us) must compare before rounding when the distinction matters. For example both 1 and 1+2⁻⁸⁰ round to the same F40 value.
+The sum is formed in integers and rounded **once**, to nearest-even, to a 40-bit significand. Changing the column order preserves the result. Different sums can still round to the same value. For example, 1 and 1+2⁻⁸⁰ both round to 1. [Selecting the winning row](argmax_prescreen.md#what-do-the-missing-rows-tell-us) requires comparing the unrounded scores in that case.
 
 It is **not** a general `double`-precision dot product. One operand is bfloat16, and the header uses that: a 7-bit mantissa makes each product one lookup in a 128-entry table built by repeated addition.
 
@@ -27,7 +27,7 @@ or, by hand,
 cc -std=c99 -O2 -Wall -Wextra -Werror -Iinclude -o exact_dot_example examples/exact_dot_example.c && ./exact_dot_example
 ```
 
-It prints:
+Selected output from the example follows. It also prints each of the twelve ways to order and bracket the three terms.
 
 ```text
 scratch area: 1667072 bytes; longest row: 1536 columns
@@ -73,6 +73,29 @@ int dot(const uint16_t *w_bf16, const uint32_t *x_f32_bits, size_t k,
 `exact_f40_to_f64_bits()` gives the result as the bits of a `double`. A 40-bit significand fits in a `double`'s 53, so that conversion loses nothing while the result is in a `double`'s normal range; the function has no overflow or subnormal path.
 
 ## The edges
+
+**Can workers merge their local rounding states?** On this path the
+leading bit is at position 124. At magnitude 2^100 the low unit is 2^−24.
+Adding either 2^−30 or 2^−31 in the same sign leaves identical fields,
+including the tail. The example checks both signs. Now add the two tiles
+$(2^{100}+2^{-30})+(-2^{100}-2^{-31})$. The exact sum is $2^{-31}$.
+Exchange the two small magnitudes and the exact sum becomes
+$-2^{-31}$. Each worker still reports the same local fields in
+both cases. A merge using only those fields must return the same answer.
+The [binary32 merge example](../examples/tier_gemv_example.c) keeps the
+full integer sum and count and checks both signs in both merge orders.
+
+A different finite FP32 design could keep the entire integer sum in
+units of 2^−298. Each product has magnitude below 2^256. Even 2^21
+products have scaled sum of magnitude strictly below 2^575, which fits
+nine 64-bit limbs in two's complement. This bound concerns accumulated
+value only. A layout of eighteen signed 64-bit bins with 32-bit chunks
+uses 144 bytes and needs a bound on unpropagated contributions at every
+merge. A bin with at most 2^31 chunks of magnitude at most 2^32−1
+fits before carry propagation. Allow separately for incoming carries.
+Neither layout replaces this header's scratch workspace or covers its
+full F40 domain. The example measures the actual ABI size and allocates
+the workspace statically.
 
 These entry points expect valid arrays and normalized F40 inputs. The checked call validates row length, BF16 finiteness and stage completion. It does not validate arbitrary hand-built F40 exponents or the representability of an extreme result. Finite binary32 inputs and the documented nine-cluster example are the exercised input families. Independent full-range F40 review remains in [the open work](../OPEN_STATEMENTS.md).
 
