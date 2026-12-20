@@ -45,7 +45,7 @@ static int cmp_range(const void *a, const void *b) {
 
 static double now_s(void) {
     struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) return -1.0;
     return (double)ts.tv_sec + (double)ts.tv_nsec * 1e-9;
 }
 
@@ -112,23 +112,28 @@ static int measure_one(const char *path) {
     const int reps = 200;
     double t0 = now_s();
     uint64_t sink = 0u;
-    for (int r = 0; r < reps; ++r) {
+    for (int r = 0; nt && r < reps; ++r) {
         size_t c2 = 0u;
         st_tensor v;
         while (st_next(buf, len, &c2, &v) == ST_OK) sink += v.begin;
     }
-    double dt = now_s() - t0;
-    double per = (nt && dt > 0.0) ? dt / ((double)reps * (double)nt) : 0.0;
+    double t1 = now_s();
 
     printf("%s\n", path);
     printf("  tensors enumerated     : %zu\n", nt);
     printf("  header (JSON) bytes    : %llu\n", (unsigned long long)hlen);
     printf("  tensor-data bytes      : %llu (covered by located ranges: %llu)\n",
            (unsigned long long)((uint64_t)len - data_base), (unsigned long long)covered);
-    printf("  locate==enumerate      : %s\n", locate_agrees ? "yes, for every tensor" : "NO -- MISMATCH");
+    printf("  locate==enumerate      : %s\n", !nt ? "no tensors to compare" :
+           locate_agrees ? "yes, for every tensor" : "NO -- MISMATCH");
     printf("  ranges tile data region: %s\n", tiles ? "yes, no gap and no overlap" : "NO -- gap or overlap");
-    printf("  enumeration rate       : %.1f ns/tensor (%.2f M tensors/s), checksum %llu\n",
-           per * 1e9, per > 0.0 ? 1e-6 / per : 0.0, (unsigned long long)sink);
+    if (!nt) puts("  enumeration rate       : undefined (no tensors)");
+    else if (t0 < 0.0 || t1 <= t0) puts("  enumeration rate       : unavailable (no positive measured interval)");
+    else {
+        double per = (t1 - t0) / ((double)reps * (double)nt);
+        printf("  enumeration rate       : %.1f ns/tensor (%.2f M tensors/s), checksum %llu\n",
+               per * 1e9, 1e-6 / per, (unsigned long long)sink);
+    }
 
     free(rs);
     munmap((void *)buf, len);

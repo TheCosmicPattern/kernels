@@ -190,10 +190,16 @@ class FileTools(unittest.TestCase):
         self.run_tool("bf16wind", "verify", success=False)
 
     def test_long_tensor_name_and_empty_data(self):
+        tensor_file(self.model, {})
+        empty = self.run_tool("measure_safetensors_locate", self.model)
+        self.assertIn("no tensors to compare", empty)
+        self.assertIn("undefined (no tensors)", empty)
+        self.assertNotIn("ns/tensor", empty)
         tensor_file(self.model, {"x" * 300: {
             "dtype": "BF16", "shape": [0], "data_offsets": [0, 0]}})
-        self.assertIn("yes, for every tensor",
-                      self.run_tool("measure_safetensors_locate", self.model))
+        one = self.run_tool("measure_safetensors_locate", self.model)
+        self.assertIn("yes, for every tensor", one)
+        self.assertNotIn("no tensors", one)
         tensor_file(self.model, {}, b"unclaimed")
         self.run_tool("measure_safetensors_locate", self.model, success=False)
 
