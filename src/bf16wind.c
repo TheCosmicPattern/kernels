@@ -21,7 +21,8 @@
  *
  *   ./bf16wind pack <in_bf16.bin> <out.bf16w13> <rows> <cols>
  *       Losslessly packs a raw BF16 matrix (rows x cols) into fixed-stride
- *       13.01-bpw .bf16w13 format and verifies bit-exact round-trip.
+ *       .bf16w13 rows and verifies bit-exact round-trip. Each row uses one
+ *       header byte and ceil(13 * cols / 8) payload bytes.
  *
  *   ./bf16wind unpack <in.bf16w13> <out_bf16.bin> <rows> <cols>
  *       Unpacks a .bf16w13 file back to bit-exact IEEE-754 BF16.
@@ -521,7 +522,9 @@ static int inspect_main(int nfiles, char **files) {
     printf("rows                : %llu, of %llu weights\n", t.rows, t.weights);
     printf("rows over span 31   : %llu (counted at their raw size: the format does not hold them)\n", t.over);
     printf("widest row span     : %u\n", t.widest);
-    printf("bytes raw / packed  : %llu / %llu (%.4f bits per weight)\n", t.raw_bytes, t.packed_bytes,
+    const char *size_label = t.over ? "bytes raw / estimated payload (packed rows plus raw rows)"
+                                    : "bytes raw / packed  ";
+    printf("%s: %llu / %llu (%.4f bits per weight)\n", size_label, t.raw_bytes, t.packed_bytes,
            t.weights ? 8.0 * (double)t.packed_bytes / (double)t.weights : 0.0);
     printf("bit errors          : %llu after pack and unpack of every row that fits\n", t.bit_errors);
     printf("row spans           :");

@@ -74,6 +74,22 @@ class FileTools(unittest.TestCase):
                 self.assertIn(f"{size} bytes", line)
                 self.assertIn(layout, line)
 
+                raw, packed, restored = (self.base / s for s in ("raw", "packed", "restored"))
+                raw.write_bytes(struct.pack("<24H", *words))
+                inspection = self.run_tool("bf16wind", "inspect", self.model)
+                self.assertIn(f"48 / {size} (", inspection)
+                if size == 42:
+                    self.run_tool("bf16wind", "pack", raw, packed, 3, 8)
+                    self.assertEqual(len(packed.read_bytes()), 42)
+                    self.run_tool("bf16wind", "unpack", packed, restored, 3, 8)
+                    self.assertEqual(restored.read_bytes(), raw.read_bytes())
+                else:
+                    self.assertIn("packed rows plus raw rows", inspection)
+                    packed.write_bytes(b"existing destination")
+                    refused = self.run_tool("bf16wind", "pack", raw, packed, 3, 8, success=False)
+                    self.assertIn("row 1 exceeds exponent span 31", refused)
+                    self.assertEqual(packed.read_bytes(), b"existing destination")
+
     def test_incomplete_input_is_refused(self):
         self.inputs.write_bytes(self.inputs.read_bytes() + b"x")
         for tool in ("measure_argmax", "measure_tier_gemv"):
