@@ -68,7 +68,7 @@ static void free_levels(mtess_level_t *lv, int nl) {
     for (int l = 0; l < nl; ++l) { free(lv[l].cw); free(lv[l].tag); free(lv[l].end); }
 }
 
-typedef struct { int levels, held, missed, none, one_held; size_t cmps, one_cmps; } tally_t;
+typedef struct { int levels, held, missed, none, one_held, same_bracket; size_t cmps, one_cmps; } tally_t;
 
 /* A final open span and a closed one can both leave tail == 0.
  * Make the observations with the real sieve, in both argument orders. */
@@ -128,6 +128,9 @@ static int boundary_cases(void) {
     const uint8_t zero[] = {1,0}, one[] = {1,1};
     int ok = 1;
     for (int w = 7; w <= 63; w = 2*w + 1) {
+        /* Against two zero bytes the changes are in different places. */
+        const uint8_t earlier[] = {1,0}, later[] = {0,2};
+        ok &= mtess_fold_bytes(earlier,2,w) == 2 && mtess_fold_bytes(later,2,w) == 2;
         ok &= short_record(zero,0,one,0,w,-1,0,0);
         ok &= short_record(zero,2,one,2,w,1,1,2);
         ok &= short_record(one,2,zero,2,w,1,1,2);
@@ -149,7 +152,7 @@ static int boundary_cases(void) {
 
 static tally_t many_against_one(const uint8_t *a, uint8_t *b, int w0, int wu) {
     static mtess_level_t la[MAXL], lb[MAXL];
-    tally_t t = { 0, 0, 0, 0, 0, 0, 0 };
+    tally_t t = {0};
     uint64_t pick = 0x2545F4914F6CDD1DULL;
     t.levels = build_levels(a, SHARD, w0, wu, la);
     for (int i = 0; i < FLIPS; ++i) {
@@ -163,6 +166,7 @@ static tally_t many_against_one(const uint8_t *a, uint8_t *b, int w0, int wu) {
         int64_t at1 = mtess_localize(la, 1, lb, 1, &c1, &lo1, &hi1);
         if (at < 0) t.none++; else if (lo <= hit && hit < hi) t.held++; else t.missed++;
         if (at1 >= 0 && lo1 <= hit && hit < hi1) t.one_held++;
+        if (at1 >= 0 && at == at1 && lo == lo1 && hi == hi1) t.same_bracket++;
         t.cmps += c; t.one_cmps += c1;
         free_levels(lb, nb);
     }
@@ -175,25 +179,24 @@ int main(void) {
     static uint64_t cw_a[N], cw_b[N];
     static uint8_t tag_a[N], tag_b[N];
     static size_t end_a[N], end_b[N];
-    static const int widths[3] = { 7, 31, 63 };
     int all = 1;
 
     for (int i = 0; i < N; ++i) a[i] = next_byte();
 
     /* ---- Part 1 ---------------------------------------------------------- */
     /* The fingerprint of a buffer equals the composition of its two halves',
-     * at every split point tried, for each of three widths. */
+     * at the sampled cuts, including an empty prefix and an empty suffix. */
     int law = 1;
-    for (int wi = 0; wi < 3; ++wi) {
-        int w = widths[wi];
+    for (int w = 7; w <= 63; w = 2*w + 1) {
         uint64_t whole = mtess_fold_bytes(a, N, w);
         for (size_t cut = 0; cut <= N; cut += 97) {
             uint64_t fa = mtess_fold_bytes(a, cut, w);
             uint64_t fb = mtess_fold_bytes(a + cut, N - cut, w);
             if (mtess_compose(fa, fb, (uint64_t)(N - cut), w) != whole) law = 0;
         }
+        law &= mtess_compose(whole, mtess_fold_bytes(a + N, 0, w), 0, w) == whole;
     }
-    all &= line(law, "F(a||b) = rotl(F(a), |b|) ^ F(b) at 43 split points, widths 7, 31 and 63");
+    all &= line(law, "composition agrees at 44 split points including both ends, widths 7, 15, 31 and 63");
 
     /* One flipped bit changes the fingerprint, and the level-0 comparison
      * brackets the byte it is in. */
@@ -302,10 +305,10 @@ int main(void) {
            t7_31.levels, t7_31.held, FLIPS, t7_31.cmps / FLIPS);
     printf("  width  7 below, 15 above, %2d levels: holds the flip %d of %d in %zu comparisons on average\n",
            t7_15.levels, t7_15.held, FLIPS, t7_15.cmps / FLIPS);
-    all &= line(t7_31.held == FLIPS && t7_31.cmps * 10 < t7.one_cmps,
-                "width 7 below and 31 above: every flip held, at width 7's narrow bracket, in a tenth of the flat scan's comparisons or less");
-    all &= line(t7_15.held == FLIPS && t7_15.cmps * 100 < t7.one_cmps,
-                "width 7 below and 15 above: every flip held here in a hundredth of them or less (a 15-bit fingerprint can still collide: 1 miss in 2,000 flips in a 2 MiB run)");
+    all &= line(t7_31.held == FLIPS && t7_31.same_bracket == FLIPS && t7_31.cmps * 10 < t7.one_cmps,
+                "width 7 below and 31 above: all 100 brackets equal the flat scan's, with fewer than a tenth of its comparisons");
+    all &= line(t7_15.held == FLIPS && t7_15.same_bracket == FLIPS && t7_15.cmps * 100 < t7.one_cmps,
+                "width 7 below and 15 above: all 100 brackets equal the flat scan's, with fewer than a hundredth of its comparisons");
     free(big); free(copy);
     printf("%s\n", all ? "PASS  every line above holds."
                        : "FAIL  a line above is BROKEN.");
