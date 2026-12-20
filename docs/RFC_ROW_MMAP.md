@@ -25,8 +25,8 @@ desc13 = (sign << 12) | ((exp - min_exp) << 7) | mantissa
 row_bytes(K) = 1 + ceil(13 * K / 8)
 ```
 - **Bit-exact reconstruction** whenever `max_exp - min_exp <= 31`. The codec does not change reconstructed weights; this is not a separate model-quality measurement.
-- **Strict safety fallback:** Any row with `span > 31` returns `BF16_WIND13_ERR_SPAN_OVERFLOW` (`INAPPLICABLE`) — never silently clamps or corrupts an outlier.
-- **$O(1)$ random-access row offset:** Row `r` starts at byte `r * row_bytes(K)` directly inside an `mmap` buffer — zero decompression table, zero entropy decoder, zero header per block.
+- **Packing a matrix:** A row with `span > 31` returns `BF16_WIND13_ERR_SPAN_OVERFLOW`. The current `pack` command refuses the matrix. In that case `inspect` estimates the combined payload of packed and raw rows. Its bit-error count covers only the rows it could pack and unpack.
+- **Direct access:** In a matrix of equally wide packed rows, row `r` begins at byte `r * row_bytes(K)`, including the one-byte minimum exponent in each stride. A mixed payload would need its own way to locate the rows. [Reproduce the three-row example](bf16_wind13.md#what-to-know-before-relying-on-it).
 - **Optional zero-byte-overhead ECC (`bf16_secded_inplace`):** The two lowest mantissa bits of each weight can optionally carry transverse `GF(16)` cubic parity (`560/560` weight-3 separation) for silent-data-corruption detection on disk/NVMe. That option is **not lossless**: it replaces those two bits of every weight.
 
 ## 4. Measured Benchmark on Real `SmolLM2-1.7B` (`16,384 × 576 = 18.87 MB` BF16, Apple M3 Single Thread)
