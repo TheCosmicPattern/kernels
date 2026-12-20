@@ -53,7 +53,7 @@ Each figure is printed by the command named, on the machine you run it on.
 
 ## Measured in the research code, not yet in this repository
 
-These are the author's measurements with research code that is not extracted as standalone files. Where a row says it was measured or read again here on 2026-12-02, that check is described in the row; otherwise a reader cannot run them from this repository, and they carry no more than the record that they were measured. Two of them — the exact output-vocabulary argmax prescreen (`argmax_prescreen.h`, 2026-12-02) and the multiply-on-demand interval-certified exponent-tier GEMV (`tier_gemv.h`, 2026-12-04) — were subsequently rebuilt as single-header C99 modules with zero-float exact rational/integer bounds.
+The table records the author's research measurements. Each row identifies any subsequent replay and the code available to reproduce it. Two experiments now have standalone C99 headers. The [argmax prescreen](argmax_prescreen.md) bounds its binary64 rounding error, then compares any remaining contenders with unrounded integer scores. The [exponent-tier GEMV](tier_gemv.md) uses integer bounds and integer settlement throughout. Both certify the winner under their documented input and arithmetic conditions.
 
 | result | as measured | where it lives |
 | :--- | :--- | :--- |
