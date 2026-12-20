@@ -96,6 +96,21 @@ class FileTools(unittest.TestCase):
             with self.subTest(tool=tool):
                 self.run_tool(tool, self.model, self.inputs, success=False)
 
+    def test_compression_comparison_requires_every_selected_tensor(self):
+        good = {"dtype": "BF16", "shape": [1, 1], "data_offsets": [0, 2]}
+        for bad in (dict(good, data_offsets=[2, 4]), dict(good, shape=None),
+                    dict(good, data_offsets=[0])):
+            with self.subTest(bad=bad):
+                tensor_file(self.model, {"complete": good, "unread": bad}, b"\x80\x3f")
+                result = subprocess.run(
+                    [sys.executable, str(ROOT / "tools/compare_compressors.py"), self.model],
+                    capture_output=True, text=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(result.stdout, "")
+                self.assertIn("unread", result.stderr)
+                self.assertNotIn("Traceback", result.stderr)
+                self.run_tool("bf16wind", "inspect", self.model, success=False)
+
     def test_metadata_is_not_a_tensor_name(self):
         tensor_file(self.model, {
             "__metadata__": {"note": "lm_head.weight"},

@@ -45,15 +45,20 @@ def tensors(path):
                 continue
             if not isinstance(t, dict):
                 raise ValueError(f"{path}: {name} is not a tensor object")
-            if t.get("dtype") != "BF16" or len(t.get("shape", ())) != 2:
+            if t.get("dtype") != "BF16":
                 continue
-            rows, cols = t["shape"]
-            a, b = t["data_offsets"]
-            if any(type(v) is not int or v < 0 for v in (rows, cols, a, b)):
+            shape = t.get("shape")
+            if not isinstance(shape, list) or any(type(v) is not int or v < 0 for v in shape):
+                raise ValueError(f"{path}: {name} has invalid shape")
+            if len(shape) != 2:
+                continue
+            rows, cols = shape
+            offsets = t.get("data_offsets")
+            if not isinstance(offsets, list) or len(offsets) != 2 or any(type(v) is not int or v < 0 for v in offsets):
                 raise ValueError(f"{path}: {name} has invalid dimensions or offsets")
+            a, b = offsets
             if not (0 <= a <= b and base + b <= size and b - a == rows * cols * 2):
-                print(f"skipped {name}: byte range not as declared", file=sys.stderr)
-                continue
+                raise ValueError(f"{path}: {name}: byte range not as declared")
             f.seek(base + a)
             data = f.read(b-a)
             if len(data) != b-a:
@@ -113,4 +118,7 @@ def main(argv):
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except (OSError, ValueError) as exc:
+        sys.exit(str(exc))
