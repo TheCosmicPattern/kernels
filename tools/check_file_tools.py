@@ -2,6 +2,7 @@
 """Exercise the shipped executables on complete and malformed small files."""
 import importlib.util
 import json
+import lzma
 import math
 from pathlib import Path
 import struct
@@ -9,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import zlib
 
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("compare", ROOT / "tools/compare_compressors.py")
@@ -122,6 +124,20 @@ class FileTools(unittest.TestCase):
                 self.assertIn("unread", result.stderr)
                 self.assertNotIn("Traceback", result.stderr)
                 self.run_tool("bf16wind", "inspect", self.model, success=False)
+
+    def test_compression_across_shard_boundaries(self):
+        other = self.base / "second.safetensors"
+        first = bytes(range(40)) * 10
+        second = bytes(range(20)) * 10 + b"Y" * 40
+        for path, data in ((self.model, first), (other, second)):
+            tensor_file(path, {"weights": {"dtype": "BF16", "shape": [1, len(data) // 2],
+                                           "data_offsets": [0, len(data)]}}, data)
+        for paths, stream in (((self.model, other), first + second), ((other, self.model), second + first)):
+            out = subprocess.check_output([sys.executable, str(ROOT / "tools/compare_compressors.py"),
+                                           *paths], text=True)
+            self.assertIn("2D bfloat16 tensors: 2, 320 weights, 640 bytes raw", out)
+            self.assertRegex(out, rf"zlib -9\s+:\s+{len(zlib.compress(stream, 9))} bytes")
+            self.assertRegex(out, rf"lzma\s+:\s+{len(lzma.compress(stream))} bytes")
 
     def test_metadata_is_not_a_tensor_name(self):
         tensor_file(self.model, {

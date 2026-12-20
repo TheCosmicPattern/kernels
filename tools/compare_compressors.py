@@ -10,7 +10,9 @@ Standard library only. It reads the 2D bfloat16 tensors of the files, as
     to a byte per row; a row whose exponents span more than 31 is counted at
     its raw size, since the format does not hold it;
   - zlib at level 9 and lzma at its default preset, over the same tensors
-    concatenated in command-line shard order and JSON header order within each shard.
+    in command-line shard order and JSON header order within each shard. Each
+    compressor holds one stream open across all tensors. Tensor data is read
+    whole, but the comparison needs no second buffer holding the entire checkpoint.
 
 These compressed streams have no row index. This script compares size.
 A fully packable tensor has a fixed row stride. For mixed rows, the reported
@@ -90,7 +92,9 @@ def main(argv):
     weights = 0
     wind = 0
     raw_rows = 0
-    joined = bytearray()
+    raw_bytes = z = x = 0
+    deflate = zlib.compressobj(9)
+    xz = lzma.LZMACompressor()
     count = 0
     for path in argv:
         for _name, rows, cols, data in tensors(path):
@@ -99,16 +103,18 @@ def main(argv):
             payload, refused = wind13_storage(data, rows, cols)
             wind += payload
             raw_rows += refused
-            joined += data
+            raw_bytes += len(data)
+            z += len(deflate.compress(data))
+            x += len(xz.compress(data))
     if not count:
         print("no 2D bfloat16 tensors found")
         return 1
-    z = len(zlib.compress(bytes(joined), 9))
-    x = len(lzma.compress(bytes(joined)))
+    z += len(deflate.flush())
+    x += len(xz.flush())
     def rate(n):
         return f"{8 * n / weights:.4f} bits per weight" if weights else "bits per weight undefined: no weights"
 
-    print(f"2D bfloat16 tensors: {count}, {weights:,} weights, {len(joined):,} bytes raw ({rate(len(joined))})")
+    print(f"2D bfloat16 tensors: {count}, {weights:,} weights, {raw_bytes:,} bytes raw ({rate(raw_bytes)})")
     layout = (f"{raw_rows} row(s) counted raw; excludes tags and index"
               if raw_rows else "all rows fit; fixed stride within each tensor")
     print(f"  bf16_wind13 : {wind:>13,} bytes  {rate(wind)}  {layout}")
