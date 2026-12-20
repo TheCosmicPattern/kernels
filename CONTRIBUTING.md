@@ -23,7 +23,7 @@ in `src/bf16wind.c`. Those are the claims a run on your machine can break:
 | near-tie failing twin resolved after descending ambiguous interval, 100/100 random `256 × 256` queries matching exhaustive 640-bit dots while skipping >50% of multiplies | `examples/tier_gemv_example.c` | `make examples` |
 | checkpoint output-projection tier and multiplication skip counts under exact integer interval pruning | `tools/measure_tier_gemv.c` | `./measure_tier_gemv model.safetensors hidden.f32` |
 | all `224` single-bit faults in a block repaired, all `24,976` two-bit faults flagged, and `31,136` of the `1,848,224` three-bit faults "repaired" wrongly (`12,544` more refused by the rectangle bit) | `examples/bf16_secded_inplace_example.c` | `make examples` |
-| the shard localizer's composition law exact; stacked levels at width 7 throughout missing a flip in 14 of 100 trials, and width 7 below with 31 above holding all 100 in 2,267 comparisons against 66,380 | `examples/mersenne_tess_example.c`, `src/bf16wind.c` | both |
+| shard composition at each split, the open suffix in both input orders and 232 zero runs. Retain the 14 misses in the width-7 stack and the 100 hits with width 31 above | `examples/mersenne_tess_example.c`, `src/bf16wind.c` | both |
 | the stream framing one byte for one, damage staying within two decoded bytes and not detected | `examples/epoch_stream_example.c` | `make examples` |
 
 The front page also gives a few figures measured **outside** this repository,
@@ -65,10 +65,12 @@ improves a number must not delete the record of what failed to get there.
 7. **Call nothing cryptographic.** The error-correcting code and the shard
    localizer detect random corruption and careless edits. They have no key.
    See [`SECURITY.md`](SECURITY.md).
-8. **Order-preserving structures for magnitudes; finite-field parity for
-   framing.** This is the repository's first rule, learned the hard way (see
-   the postmortem). A change that routes ordered magnitudes through an
-   unordered code metric needs to explain why it is different.
+8. **Show which order matters.** The [mantissa experiment](docs/POSTMORTEM.md)
+   failed because equal bit counts can hide unequal changes in magnitude.
+   The [shard example](docs/mersenne_tess.md) also tests the converse.
+   A zero byte changes no XOR term of its own, yet its position changes the
+   rotation. Try regrouping the same pieces and exchanging them. Check
+   both input orders when the result refers to one file's offsets.
 
 ## Verifying locally
 

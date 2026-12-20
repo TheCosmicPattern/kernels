@@ -1,8 +1,8 @@
-# `mersenne_tess.h` — find which bytes of a large file changed, without dividing or multiplying
+# `mersenne_tess.h` — where can a changed byte be?
 
 One C99 file with `<stddef.h>` and `<stdint.h>` only. It is **not a cryptographic hash** and says so in its first comment: it detects accidental change — bit rot, a truncated download, a bad copy — and anyone who can write to the file can defeat it. This page shows two ways a change can pass it unseen, so you can judge that for yourself.
 
-Everything this page says about the header's behaviour is a line printed by [`examples/mersenne_tess_example.c`](../examples/mersenne_tess_example.c), which `make examples` builds and runs, and which exits non-zero if any line stops holding.
+The [C99 example](../examples/mersenne_tess_example.c) compares files in both orders. One byte `00` closes no span. One byte `01` closes one. Both leave a zero tail. Previously the comparison missed this change with `00` first, although the sieve already stored the decisive difference. The one-level comparison now reports byte zero either way.
 
 ## What it does
 
@@ -11,7 +11,9 @@ It keeps a small rolling fingerprint of a byte stream, `w` bits wide, where `w` 
 Two things follow from that shape.
 
 - **Fingerprints compose.** The fingerprint of two pieces joined end to end is computed from the two pieces' fingerprints and the second piece's length, without reading either piece again: `F(a‖b) = rotl(F(a), |b|) ^ F(b)`. So the fingerprint of a large shard can be assembled from parts fingerprinted separately, in any grouping.
-- **The stream cuts itself into spans.** A span closes whenever the running fingerprint reaches a particular bit pattern, so span boundaries depend on content and not on fixed block positions. Comparing two files span by span brackets the first place they differ.
+- **The stream cuts itself into spans.** A nonzero palindrome or a single mismatched mirror pair closes a span. The sieve records its fingerprint and end, then starts a fresh accumulator. A suffix can include bytes even when its final value is zero.
+
+**What does a zero occupy?** For a single byte `01` followed by $k$ zero bytes the whole fingerprint is $2^{k\bmod w}$. Put that byte last and the result is 1. Each zero rotates the previous value even though its own XOR contribution vanishes. The fingerprints agree exactly at whole turns. Span records can still differ there because the `01` closes at a different place. Regrouping adjacent pieces preserves the order. Exchanging them can change it.
 
 Rotation by a stream length is taken modulo `w` by folding bits, which is where "no divide, no multiply" comes from.
 
@@ -36,6 +38,8 @@ one flipped bit at byte 2500: 2 spans in 4096 bytes; first differing span 2 cove
 the same flip at width 7: 2022 spans; first differing span covers bytes [2500, 2503), found in 1264 comparisons
   ok      at width 7 the bracket is narrower than at width 31, and still holds the flipped byte
   ok      a buffer compared with itself reports no difference
+  ok      262144 ordered byte comparisons and 24 suffix cases at widths 7, 15, 31 and 63
+  ok      a single 1 before or after 232 zero runs agrees exactly at whole turns
   ok      two flips of the same bit 31 bytes apart leave the width-31 fingerprint unchanged
   ok      the same two flips are seen at width 63
   ok      one byte changed by 0x81 leaves the width-7 fingerprint unchanged
@@ -44,12 +48,12 @@ the same flip at width 7: 2022 spans; first differing span covers bytes [2500, 2
   ok      for w = 10, which is not 2^r - 1, it does not: pass only such widths
 100 single flipped bits in a 262144-byte shard, the flat scan of one level against the walk down many:
   width 31,  2 levels: many levels hold the flip 100 of 100 in 63 comparisons on average; the flat scan 100 of 100 in 62
-  width  7, 47 levels: many levels hold the flip 86 of 100, miss it 11 times and report no difference 3 times, in 2615 comparisons on average; the flat scan 100 of 100 in 66380
+  width  7, 47 levels: many levels hold the flip 86 of 100, miss it 11 times and report no difference 3 times, in 2611 comparisons on average; the flat scan 100 of 100 in 66380
   ok      the flat scan of one level brackets the flipped byte every time, at both widths
   ok      at width 31 the walk down many levels brackets it every time as well
   ok      at width 7 it does not: a 7-bit fingerprint can agree over a changed span, and the level below is then started past the change
   width  7 below, 31 above,  3 levels: holds the flip 100 of 100 in 2267 comparisons on average
-  width  7 below, 15 above,  7 levels: holds the flip 100 of 100 in 70 comparisons on average
+  width  7 below, 15 above,  7 levels: holds the flip 100 of 100 in 69 comparisons on average
   ok      width 7 below and 31 above: every flip held, at width 7's narrow bracket, in a tenth of the flat scan's comparisons or less
   ok      width 7 below and 15 above: every flip held here in a hundredth of them or less (a 15-bit fingerprint can still collide: 1 miss in 2,000 flips in a 2 MiB run)
 PASS  every line above holds.
@@ -67,19 +71,23 @@ uint64_t fb = mtess_fold_bytes(buf + cut, n - cut, 31);
 uint64_t same = mtess_compose(fa, fb, n - cut, 31);            /* ... joined: equals `whole` */
 ```
 
-To bracket a difference, cut each file into spans with `mtess_sieve_bytes()`, fill an `mtess_level_t` for each, and call `mtess_localize()` with one level; Part 1 of the example does exactly this. To stack levels, build each one above from the one below with `mtess_ascent_deltas()` and `mtess_sieve_u64()`, as Part 3 does: **width 7 for the bottom level and 31 for every level above it**. That keeps width 7's few-byte bracket and is right in every trial run here, in a few percent of the flat scan's comparisons; 15 above is faster still and can, rarely, miss. The caller supplies every array: one entry per input byte is always enough.
+Run `mtess_sieve_bytes()` on both files at the same width. Keep the lengths, closed spans and tails in two `mtess_level_t` records. Call `mtess_localize()` with one level on each side. A nonnegative result indexes the first differing span in the first file, or its open suffix at `n_ep`. Bounds are half-open in that file. If the second file simply appends a zero to a closed span ending at `n`, the first file has an empty suffix `[n,n)`. Reversal reports the added byte in `[n,n+1)`. A return of `-1` means the compared records revealed no difference. Compare the actual bytes and lengths to establish identity.
+
+**Why one changed bit is enough at one level.** For equal lengths, all spans before the flip coincide. From the flip until either stream next closes a span, the difference is one rotating bit. If they close together their words differ. If only one closes, the ends or span counts differ. If neither closes, the tails differ. In every case the first differing span or suffix contains the flip. This covers all positions at the supported widths. Multiple changes can cancel.
+
+For a stacked search use `mtess_ascent_deltas()` and `mtess_sieve_u64()` as in Part 3. Each array needs at most one entry per input element. An upper level can skip over the change. The measurements below compare search work after building the levels.
 
 ## The edges
 
-Each row is a line of the run above.
+The displayed run uses a 256 KiB shard for Part 3. The earlier 2 MiB measurements are separate.
 
 | | what happens | what that asks of the caller |
 | :--- | :--- | :--- |
 | **Two changes that cancel** | The fingerprint is linear over XOR. Two flips that land on the same rotated position cancel: at width 31, the same bit in two bytes 31 bytes apart leaves the fingerprint **unchanged**. | Do not rely on one width. The same pair is seen at width 63. |
 | **A width narrower than a byte** | At width 7 each byte is folded onto 7 bits, so bit 7 lands on bit 0 and a byte changed by `0x81` leaves the fingerprint **unchanged**. | Use a width of at least 8 bits for detection. Width 31 sees that change. |
-| **Width and bracket size pull opposite ways** | Spans close often at a small width and rarely at a large one. On 4096 random bytes, width 31 made 2 spans and bracketed one flipped bit to 3,427 bytes; width 7 made 2,022 spans and bracketed it to 3 bytes, after 1,264 comparisons. | A single level is either coarse or slow to scan, and it is always right: its bracket held the flipped byte in every trial of Part 3. |
-| **Levels stacked at one narrow width** | Each level cuts the one below into spans, and a difference is followed from the top level down. At width 7 throughout, in Part 3, that took 2,615 comparisons on average against 66,380 for the flat scan, and in 14 of 100 trials it returned a bracket that does **not** hold the flipped byte (11) or reported no difference (3). A 7-bit fingerprint can agree over a changed span; the level below is then started past the change. At width 31 throughout it was right in every trial, and there are so few levels that it saves almost nothing. | Do not stack at width 7 throughout. Give the levels above the bottom a wider fingerprint (next row). |
-| **Width 7 below, wider above** | The bottom level keeps width 7's bracket of a few bytes; the levels above, where the collision hid the change, use 31 or 15. Width 7 below and 31 above held the flipped byte in 100 of 100 trials here in 2,267 comparisons on average, and in 2,000 of 2,000 in a 2 MiB shard in 2,521 against 527,223. Width 7 below and 15 above held 100 of 100 here in 70 comparisons, and 1,999 of 2,000 in the 2 MiB run in 100. | Use 7 below and 31 above where a miss matters; 15 above where speed matters more and a rare miss can be confirmed by the flat scan. The levels are built by the caller (Part 3's `build_levels()`), so the widths are the caller's choice. Until 2026-12-02 this page only said to avoid narrow widths; the two-width stack is the fix. |
+| **Bracket size** | On 4,096 bytes the width-31 sieve closed two spans. The changed byte was in the 3,427-byte suffix. At width 7 the sieve closed 2,022 spans and the bracket was three bytes. | The narrow bracket took 1,264 comparisons. |
+| **Width 7 throughout** | The stacked search took 2,611 comparisons on average against 66,380 at one level. Eleven brackets missed the flip and three searches found no difference. | A matching upper record can start the next search too late. |
+| **Width 7 below, wider above** | Widths 31 and 15 above held 100 of 100 flips here in 2,267 and 69 comparisons on average. The earlier 2 MiB run held 2,000 of 2,000 at 31 and 1,999 at 15, averaging 2,521 and 100 against 527,223. | Use one level for the single-bit guarantee. A successful sample cannot establish the same guarantee for a stack. |
 | **Only widths of the form `2^r − 1`** | The remainder by bit-folding equals `k mod w` for 31 and 63. For 10 it does not. Nothing checks the width you pass. | Pass 7, 15, 31 or 63. |
 | **Compiler** | The header calls `__builtin_clzll` and `__builtin_ctzll`, and `__builtin_bitreverse64` where Clang has it. | GCC or Clang. It is C99 plus those built-ins, not strict ISO C. |
 

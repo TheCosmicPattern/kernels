@@ -70,6 +70,41 @@ static void free_levels(mtess_level_t *lv, int nl) {
 
 typedef struct { int levels, held, missed, none, one_held; size_t cmps, one_cmps; } tally_t;
 
+/* A final open span and a closed one can both leave tail == 0.
+ * Make the observations with the real sieve, in both argument orders. */
+static int short_record(const uint8_t *a, size_t n, const uint8_t *b, size_t k,
+                        int width, int64_t index, size_t start, size_t stop) {
+    uint64_t ca[2], cb[2];
+    uint8_t ta[2], tb[2];
+    size_t ea[2], eb[2], lo = 99, hi = 99;
+    mtess_level_t x = {width,n,0,ca,ta,ea,0}, y = {width,k,0,cb,tb,eb,0};
+    x.n_ep = mtess_sieve_bytes(a,n,width,ca,ta,ea,&x.tail);
+    y.n_ep = mtess_sieve_bytes(b,k,width,cb,tb,eb,&y.tail);
+    return mtess_localize(&x,1,&y,1,NULL,&lo,&hi) == index && lo == start && hi == stop;
+}
+
+static int boundary_cases(void) {
+    const uint8_t zero[] = {1,0}, one[] = {1,1};
+    int ok = 1;
+    for (int w = 7; w <= 63; w = 2*w + 1) {
+        ok &= short_record(zero,2,one,2,w,1,1,2);
+        ok &= short_record(one,2,zero,2,w,1,1,2);
+        ok &= short_record(zero,1,zero,2,w,1,1,1);
+        ok &= short_record(zero,2,zero,1,w,1,1,2);
+        ok &= short_record(zero+1,0,zero+1,1,w,0,0,0);
+        ok &= short_record(zero+1,1,zero+1,0,w,0,0,1);
+        for (unsigned x = 0; x < 256; ++x) {
+            for (unsigned y = 0; y < 256; ++y) {
+                uint8_t u = (uint8_t)x, v = (uint8_t)y;
+                /* Independent byte comparison, allowing the known fold at 7. */
+                int same = x == y || (w == 7 && (x ^ y) == 0x81u);
+                ok &= short_record(&u,1,&v,1,w,same ? -1 : 0,0,1);
+            }
+        }
+    }
+    return ok;
+}
+
 static tally_t many_against_one(const uint8_t *a, uint8_t *b, int w0, int wu) {
     static mtess_level_t la[MAXL], lb[MAXL];
     tally_t t = { 0, 0, 0, 0, 0, 0, 0 };
@@ -149,6 +184,26 @@ int main(void) {
     la.n_ep = mtess_sieve_bytes(a, N, w, cw_a, tag_a, end_a, &la.tail);
     all &= line(mtess_localize(&la, 1, &la, 1, NULL, &lo, &hi) == -1,
                 "a buffer compared with itself reports no difference");
+    all &= line(boundary_cases(),
+                "262144 ordered byte comparisons and 24 suffix cases at widths 7, 15, 31 and 63");
+    /* A zero byte still occupies a rotating position. Check the order on
+     * both sides of a gap, including the return after a complete period. */
+    int order = 1;
+    for (int width = 7; width <= 63; width = 2*width + 1) {
+        uint8_t gap[127] = {1};
+        for (int length = 1; length <= 2*width; ++length) {
+            uint64_t expected = 1ULL << (length % width);
+            order &= mtess_fold_bytes(gap, (size_t)length + 1, width) == expected;
+            order &= mtess_compose(1,0,(size_t)length,width) == expected;
+            order &= mtess_compose(0,1,1,width) == 1;
+            gap[0] = 0;
+            gap[length] = 1;
+            order &= mtess_fold_bytes(gap, (size_t)length + 1, width) == 1;
+            gap[length] = 0;
+            gap[0] = 1;
+        }
+    }
+    all &= line(order, "a single 1 before or after 232 zero runs agrees exactly at whole turns");
 
     /* ---- Part 2: the edges ------------------------------------------------ */
     /* The fingerprint is linear over XOR, so two flips that land on the same

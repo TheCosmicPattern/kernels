@@ -194,7 +194,12 @@ static inline void mtess_ascent_deltas(const uint64_t *cw, size_t n_ep, int m, u
     }
 }
 
-/* Top-down emergent localization: returns first diverging level-0 epoch index or -1 if identical. */
+/* Compare records made with matching widths. At one level report the
+ * first different closed span, or n_ep for a difference in the remaining
+ * suffix (including an insertion at an empty suffix). The half-open bounds
+ * refer to clean. A stacked search may skip earlier differences.
+ * -1 means no difference found in the records examined. Compare the bytes
+ * directly when equality is required. */
 static inline int64_t mtess_localize(
     const mtess_level_t *clean,
     int ncl,
@@ -230,7 +235,10 @@ static inline int64_t mtess_localize(
             lo = (found > 0) ? C->end[found - 1] : 0u;
         } else {
             cmps++;
-            if (P && C->tail != P->tail) {
+            /* The other stream can close a span where this one has
+             * only a tail. Even equal tail values can cover different lengths. */
+            if (P && (C->tail != P->tail || C->n_ep != P->n_ep ||
+                      C->n_in != P->n_in)) {
                 if (l == 0) {
                     if (cmp_count) *cmp_count = cmps;
                     if (lo_out) *lo_out = C->n_ep ? C->end[C->n_ep - 1] : 0u;

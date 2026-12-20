@@ -30,9 +30,11 @@ Identifying which normalization weights belong to which layer, from the tensors 
 
 ## 4. Stacked levels in the shard localizer
 
-The shard localizer folds a file at several widths and compares the folds level by level to find a changed byte. The draft reported that at width 7 the stacked levels localized `23` of `25` single flipped bits (`92%`), with a comparison count that came from a harness that is not in this repository and is withdrawn. The run that ships, `make examples`, measures it here: on a 256 KiB shard and 100 single flipped bits, stacked levels at width 7 **miss the flip in 14 of the 100 trials**; at width 31 they are always right and save almost nothing; the flat scan of one level always brackets it.
+Stacked levels narrow the search by skipping spans. At width 7 throughout, 14 of 100 single-bit trials missed the flip on the shipped 256 KiB shard. Width 31 held all 100 but saved almost nothing. The earlier 23 of 25 figure came from an unavailable harness and remains withdrawn.
 
-**Repaired, 2026-12-02.** The collision that hides a change happens in the levels above the bottom, so those levels get a wider fingerprint and the bottom keeps width 7's few-byte bracket. Width 7 below and 31 above held the flip in 100 of 100 trials in 2,267 comparisons on average, against 66,380 for the flat scan, and in 2,000 of 2,000 in a 2 MiB shard (2,521 against 527,223). Width 7 below and 15 above took 70 comparisons and missed once in 2,000. `make examples` prints the first two; see [`docs/mersenne_tess.md`](mersenne_tess.md).
+**What changed on December 2.** A wider upper level with width 7 below kept the narrow bracket and improved the sample. With 31 above, 100 of 100 flips were inside the reported span in 2,267 comparisons on average, against 66,380 at one level. The separate 2 MiB run held 2,000 of 2,000 with 31 above and missed once with 15 above.
+
+**What the sample missed.** A zero tail can follow either an empty list of closed spans or a nonempty one. Comparing `00` with `01` used to report agreement in one direction. The search now checks both span counts and input lengths. Mean comparison counts changed from 2,615 to 2,611 at width 7 throughout and from 70 to 69 with 15 above. The [one-level proof](mersenne_tess.md#use-it) explains why one changed bit is always bracketed on equal-length inputs and where stacking loses that guarantee.
 
 ## What survived
 
