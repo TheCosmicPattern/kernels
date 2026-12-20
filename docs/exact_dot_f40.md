@@ -2,7 +2,7 @@
 
 One C99 file. It includes `<stddef.h>` and `<stdint.h>` and nothing else, declares no floating-point variable, and contains no multiplication or division of values: every product is a shift, an addition or a table lookup.
 
-[`examples/exact_dot_example.c`](../examples/exact_dot_example.c) exercises cancellation, the row-length limit, nonfinite weights and a nine-stage rounding tie. The input representation and conversion limits below are also part of the contract.
+[`examples/exact_dot_example.c`](../examples/exact_dot_example.c) exercises cancellation, the row-length limit, nonfinite weights and a rounding tie across nine exponent clusters. The input representation and conversion limits below are also part of the contract.
 
 ## What it computes
 
@@ -43,8 +43,8 @@ order 210   float32 sum  0.000000e+00   exact  4.547474e-13   stages 2
   ok      bfloat16 NaN weight, checked call: refused as non-finite
   ok      bfloat16 infinity weight, checked call: refused as non-finite
   ok      float32 infinity and NaN bits are reported non-finite; 1.0 and the smallest subnormal are finite
-nine exponent clusters: status 0, significand 0x8000000001, stages 9
-  ok      nine exponent clusters with a rounding tie: rounds up to 1 + 2^-39, in nine stages
+nine exponent clusters: status 0, significand 0x8000000001, stages 0
+  ok      nine exponent clusters: the last term breaks the tie in the wide sum
 PASS  every line above holds.
 ```
 
@@ -117,11 +117,11 @@ both signs and all six column orders for every exponent from −133 to −121.
 The row's product exponents and length bound the number of bits needed by
 either sign. If that bound exceeds the 124-bit accumulator, the routine
 reuses the column-table storage to sum the original products in integer
-limbs. It subtracts the sign totals before rounding. This costs an extra
-pass for wide rows. Inputs below the staged alignment range go directly
-to the limb calculation. The stage count reports only staged passes.
+limbs. It subtracts the sign totals before rounding. Wide rows and inputs
+below the staged alignment range go directly to this calculation. Their
+stage count is zero because they use no 40-place input splits.
 
-The sum is consumed in stages, each taking every input bit within 40 binary places of the largest exponent still outstanding. An integer test ends the loop as soon as nothing left can change the rounded result, which for ordinary rows is after one or two stages.
+On the compact path, each stage takes every input bit within 40 binary places of the largest exponent still outstanding. An integer test ends the loop once the remaining terms cannot change the rounded result. The three-term and 576-column examples above take two stages and one stage respectively.
 
 Until `2026-12-01` the loop also stopped after eight stages whether or not it had finished. A row whose inputs sit in nine separated exponent clusters, with an exact rounding tie at the top, was then rounded **the wrong way, with nothing reporting it**: `1 + 2^-40`, six cancelling pairs, and a final `+2^-400` came back as `1` where the exact sum rounds to `1 + 2^-39`. The last line of the run is that row. The limit is now 1640 stages, which is more than a 16-bit exponent field can require, so the loop always finishes; the checked call would return `EXACT_DOT_ERR_NOT_CLOSED` if it ever did not.
 

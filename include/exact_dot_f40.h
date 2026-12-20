@@ -575,18 +575,12 @@ static inline exact_f40_t exact_dot_bf16_f40(
         return z;
     }
     uint64_t span_bits = high - low + 48u + exact_pos64((uint64_t)(K - 1u));
-    exact_f40_t wide_result = {0u, 0u};
-    int use_limbs = span_bits > 124u || low < 336u;
-    if (use_limbs) {
-        /* Keep the rounded result before staging reuses the residual buffers.
-         * Callers may have put the input in one of those buffers. */
-        wide_result = exact_wide_dot(W, X, K, low, span_bits, S->col_lut);
-    }
-    /* Very low manually supplied exponents can put the staged alignment
-     * unit below the unsigned exponent frame. Work in relative limbs there. */
-    if (low < 336u) {
+    /* The compact path needs room for every product bit through cancellation.
+     * At the low end also allow for the product unit, left justification
+     * and input normalization in the unsigned staged exponent frame. */
+    if (span_bits > 124u || low < 173u + 124u + 39u) {
         if (out_stages) *out_stages = 0u;
-        return wide_result;
+        return exact_wide_dot(W, X, K, low, span_bits, S->col_lut);
     }
     for (size_t e = (size_t)min_w_exp; e <= (size_t)max_w_exp; ++e) {
         S->bk[e << 1] = 0u;
@@ -622,10 +616,6 @@ static inline exact_f40_t exact_dot_bf16_f40(
         nz = nz_next;
     }
     if (out_stages) *out_stages = stage;
-    /* The compact accumulator keeps 124 significant bits. A directional
-     * tail cannot recover its magnitude when a later window cancels the
-     * retained word. Round the original products for wider envelopes. */
-    if (use_limbs) return wide_result;
     return exact_xacc_to_f40(&A);
 }
 

@@ -194,8 +194,8 @@ int main(void) {
     printf("nine exponent clusters: status %d, significand 0x%llx, stages %zu\n",
            (int)st, (unsigned long long)out.m, stages);
     all &= line(st == EXACT_DOT_OK && out.m == (1ULL << 39) + 1u
-                    && (out.xw & 0xFFFFu) == EXACT_F40_BIAS && stages == 9u,
-                "nine exponent clusters with a rounding tie: rounds up to 1 + 2^-39, in nine stages");
+                    && (out.xw & 0xFFFFu) == EXACT_F40_BIAS && stages == 0u,
+                "nine exponent clusters: the last term breaks the tie in the wide sum");
 
     printf("%s\n", all ? "PASS  every line above holds."
                        : "FAIL  a line above is BROKEN.");

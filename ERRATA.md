@@ -14,6 +14,12 @@ repositories. Historical entries retain their original dates and scope.
   The limit was raised. The nine-cluster example retains the original failure.
   The checked API also refuses a row above 1,536 columns. The unchecked API still
   truncates it. See [the exact argument and limits](docs/exact_dot_f40.md).
+- **A successful zero after cancellation.** The checked F40 dot product
+  returned zero for terms `1, 2^-126, -1`. Reversing the middle sign also
+  returned zero. Wide exponent spans now use the existing scratch area to
+  accumulate both signs exactly before subtraction and rounding. The
+  [standalone example](examples/exact_dot_example.c) checks both signs,
+  six column orders and thirteen consecutive exponents.
 - **Prematurely rounded winners.** Two scans agreed after both rounded away
   a gap of $2^{-80}$. Comparison now uses complete integer scores. The
   [selection example](docs/argmax_prescreen.md#what-do-the-missing-rows-tell-us)
