@@ -28,6 +28,7 @@ cc -std=c99 -O2 -Wall -Wextra -Werror -Iinclude -o bf16_wind13_example examples/
 
 ```text
 All 65,536 BF16 bit patterns match the wire layout and decode exactly.
+Identical negative bucket arrays: the base bytes distinguish 1 - 1 from 1 - 2.
 row sizes from 0 through 4095 agree; unrepresentable size refused: yes
 row of 576 weights: 1152 bytes raw, 937 bytes packed (13.0139 bits per weight)
 row 2 read at byte offset 1874 without reading rows 0 and 1: every bit identical
@@ -90,7 +91,9 @@ The caller supplies valid arrays and checks the returned status before using out
 
 The header also contains `bf16_wind13_accum_csa64()`, which adds a packed row into a 1,024-byte carry-save plane (32 relative exponents × 2 sign faces × 2 words) without unpacking it. It expects a per-column lookup table that the caller builds, in the layout [`exact_dot_f40.h`](exact_dot_f40.md) builds in its own scratch area (`col_lut`, filled by `exact_col_build()`). The example checks every one of its 64 bucket sums against a sum formed independently, on 64 ordinary rows and one of zeros, subnormals and small normals. That check found, on 2026-12-02, that the function read exponent field 0 with an implicit leading one, so an exact zero added `128·q` and a subnormal `(128 + m)·q`; it now reads them as the exact dot product does (nothing, and `2m·q`). The example also shows the old reading would change that row's sums.
 
-The carry-save bucket sums are unsigned 64-bit sums. To interpret a bucket as an ordinary integer rather than a sum modulo $2^{64}$, its total must fit. The example's 20-bit column values ensure that bound. The 1 KiB counts only the bucket plane; the per-column lookup table is additional memory.
+**Combining rows.** With unit activation, the one-weight rows `−1` and `−2` produce identical 1 KiB arrays. Both have coefficient 128 at negative offset zero. Their base exponent fields are 127 and 128. Beside the row for `+1`, the first cancels exactly and the second leaves `−1`. At a common activation scale, combine coefficients with the same sign and the same **base plus offset**. A shared 32-slot plane can hold all occupied exponent fields directly when the highest and lowest differ by at most 31. The standalone example checks the two sums from the packed rows.
+
+Bucket sums use unsigned 64-bit arithmetic. For an ordinary integer sum the combined coefficient must fit. The example's 20-bit column values ensure that bound for its individual rows. The 1 KiB counts only the bucket plane; the per-column lookup table is additional memory.
 
 ## What is checked
 

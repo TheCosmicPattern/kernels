@@ -67,6 +67,29 @@ static int check_wire_format(void) {
     return 1;
 }
 
+/* All three one-word rows have relative exponent zero. Keep each base byte
+ * to express their signed contributions in the same units (1/128 here). */
+static int check_row_bases(void) {
+    const uint16_t words[] = {0x3f80, 0xbf80, 0xc000}; /* +1, -1, -2 */
+    uint64_t lut[128], planes[3][128] = {{0}};
+    int units[3];
+    const uint8_t positive = 0;
+    for (unsigned m = 0; m < 128; ++m) lut[m] = 128u + m;
+    for (unsigned r = 0; r < 3; ++r) {
+        uint8_t frame[3];
+        if (bf16_wind13_pack_row(&words[r], 1, frame, sizeof frame, NULL) != BF16_WIND13_OK ||
+            bf16_wind13_accum_csa64(frame, sizeof frame, 1, lut, &positive, planes[r]) != BF16_WIND13_OK)
+            return 0;
+        if (frame[0] != (r == 2 ? 128u : 127u)) return 0;
+        uint64_t plus = planes[r][0] + planes[r][1];
+        uint64_t minus = planes[r][64] + planes[r][65];
+        if (plus > 128 || minus > 128) return 0;
+        units[r] = ((int)plus - (int)minus) * (1 << (frame[0] - 127));
+    }
+    return memcmp(planes[1], planes[2], sizeof planes[1]) == 0 &&
+           units[0] == 128 && units[0] + units[1] == 0 && units[0] + units[2] == -128;
+}
+
 int main(void) {
     static uint16_t rows[ROWS][K], back[K];
     static uint8_t packed[ROWS * (1 + (13 * K + 7) / 8)];
@@ -77,6 +100,11 @@ int main(void) {
         return 1;
     }
     puts("All 65,536 BF16 bit patterns match the wire layout and decode exactly.");
+    if (!check_row_bases()) {
+        fputs("Cross-row exponent alignment failed.\n", stderr);
+        return 1;
+    }
+    puts("Identical negative bucket arrays: the base bytes distinguish 1 - 1 from 1 - 2.");
     /* An empty row, an absent nonempty row, and an observed signed zero all
        have zero-valued range fields. Only the absent nonempty row has no measurement. */
     {

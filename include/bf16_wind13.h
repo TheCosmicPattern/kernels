@@ -182,7 +182,10 @@ static inline bf16_wind13_status_t bf16_wind13_unpack_row(
  *
  * Bucket sums use unsigned 64-bit arithmetic; an ordinary integer total is
  * exact when it fits in 64 bits. The packed row and lookup table are separate
- * from the bucket array. Packing preserves nonfinite bit patterns as well;
+ * from the bucket array. Bucket offset j represents exponent field in_bytes[0] + j.
+ * To combine rows at a common activation scale, align occupied buckets by
+ * that field and sign. Equal offsets alone can denote different powers of two.
+ * Packing preserves nonfinite bit patterns as well;
  * the bucket arithmetic models finite weights.
  *
  * Inputs:
