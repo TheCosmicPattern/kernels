@@ -8,9 +8,9 @@ Needs numpy (the only file in this repository that does). MODEL_DIR holds a
 bfloat16 weights, such as SmolLM2-135M-Instruct. The input is a fixed sequence
 of token ids, so no tokenizer is needed: ids 1000, 1001, ... (N_TOKENS of them,
 256 by default). The model is run with full causal attention, and the hidden
-state after the final RMSNorm at every position is written as float32,
-row after row: these are the vectors the output-vocabulary projection
-multiplies, and what tools/measure_argmax.c reads.
+state after the final RMSNorm is written one token per row, in token order.
+Each row contains hidden_size little-endian binary32 values without a header.
+These are the vectors read by tools/measure_argmax.c for vocabulary projection.
 """
 import json
 import math
@@ -50,7 +50,7 @@ def load(path):
 
 
 def main(argv):
-    if len(argv) < 2:
+    if len(argv) not in (2, 3):
         print(__doc__)
         return 2
     mdir, out_path = argv[0], argv[1]

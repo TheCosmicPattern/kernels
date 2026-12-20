@@ -173,6 +173,12 @@ class FileTools(unittest.TestCase):
                     2/math.sqrt(4+1e-5), -2/math.sqrt(4+1e-5))
         for a, e in zip(actual, expected):
             self.assertAlmostEqual(a, e, delta=2e-7)
+        unused = self.base / "extra-argument.f32"
+        wrong = subprocess.run([sys.executable, str(ROOT / "tools/hidden_states.py"),
+                                str(self.base), str(unused), "2", "unexpected"],
+                               capture_output=True, text=True, timeout=30)
+        self.assertEqual(wrong.returncode, 2, wrong.stdout + wrong.stderr)
+        self.assertFalse(unused.exists())
 
 
 if __name__ == "__main__":
