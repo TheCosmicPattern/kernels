@@ -162,7 +162,7 @@ static int verify_exact_dot_suite(const uint16_t *live_row, size_t K) {
     x_cancel[2].m = 1ULL << 39; x_cancel[2].xw = EXACT_F40_BIAS - 41u;   /* 2^-41 */
     size_t st_cancel = 0u;
     exact_f40_t r_cancel = exact_dot_bf16_f40(w_cancel, x_cancel, 3u, S, &st_cancel);
-    if (r_cancel.m != (1ULL << 39) || (r_cancel.xw & EXACT_F40_EXP_MASK) != (EXACT_F40_BIAS - 41u)) {
+    if (r_cancel.m != (1ULL << 39) || r_cancel.xw != EXACT_F40_BIAS - 41u) {
         fprintf(stderr, "Test 1 (+1 - 1 + 2^-41) failed!\n");
         free(S);
         return 1;
@@ -182,7 +182,8 @@ static int verify_exact_dot_suite(const uint16_t *live_row, size_t K) {
         {2,0,1,3},{2,0,3,1},{2,1,0,3},{2,1,3,0},{2,3,0,1},{2,3,1,0},
         {3,0,1,2},{3,0,2,1},{3,1,0,2},{3,1,2,0},{3,2,0,1},{3,2,1,0}
     };
-    exact_f40_t ref_p = exact_dot_bf16_f40(w4, x4, 4u, S, NULL);
+    /* The large terms cancel; 1 + 2^-41 rounds to positive one in F40. */
+    exact_f40_t ref_p = { 1ULL << 39, EXACT_F40_BIAS };
     size_t perm_matches = 0u;
     for (size_t p = 0u; p < 24u; ++p) {
         uint16_t wp[4];
@@ -214,7 +215,7 @@ static int verify_exact_dot_suite(const uint16_t *live_row, size_t K) {
         float acc = 0.0f;
         for (size_t i = 0u; i < 4u; ++i) { wp[i] = w24[perms[p][i]]; acc += f24[perms[p][i]]; }
         exact_f40_t rp = exact_dot_bf16_f40(wp, x24, 4u, S, NULL);
-        if (rp.m == (1ULL << 39) && (rp.xw & EXACT_F40_EXP_MASK) == EXACT_F40_BIAS + 1u) exact24++;
+        if (rp.m == (1ULL << 39) && rp.xw == EXACT_F40_BIAS + 1u) exact24++;
         if (acc == 0.0f) seen_float[0] = 1; else if (acc == 1.0f) seen_float[1] = 1; else if (acc == 2.0f) seen_float[2] = 1;
         float d = acc > 2.0f ? acc - 2.0f : 2.0f - acc;
         if (d > worst24) worst24 = d;
@@ -258,10 +259,10 @@ static int verify_exact_dot_suite(const uint16_t *live_row, size_t K) {
     exact_f40_t r_wide = exact_dot_bf16_f40(w_wide, x_wide, 4u, S, NULL);
     /* Expected: 2^-100 + 2^-133 -> m = (1ULL << 39) | (1ULL << 6), exp = BIAS - 100 */
     if (r_wide.m != ((1ULL << 39) | (1ULL << 6))
-        || (r_wide.xw & EXACT_F40_EXP_MASK) != (EXACT_F40_BIAS - 100u)) {
-        fprintf(stderr, "200-octave + subnormal test failed (m=0x%llx, e=%llu)\n",
+        || r_wide.xw != EXACT_F40_BIAS - 100u) {
+        fprintf(stderr, "200-octave + subnormal test failed (m=0x%llx, xw=0x%llx)\n",
                 (unsigned long long)r_wide.m,
-                (unsigned long long)(r_wide.xw & EXACT_F40_EXP_MASK));
+                (unsigned long long)r_wide.xw);
         free(S);
         return 1;
     }

@@ -41,7 +41,7 @@ order 210   float32 sum  0.000000e+00   exact  4.547474e-13   stages 2
   ok      1537-column row, unchecked call: the last column is dropped and the sum 1.0 comes back as 0
   ok      1537-column row, checked call: refused as too long, output untouched
   ok      bfloat16 NaN weight, checked call: refused as non-finite
-  ok      bfloat16 infinity weight, checked call: refused as non-finite
+  ok      bfloat16 infinity weight with a zero input: refused as non-finite
   ok      zero columns with valid arrays: success, output replaced with zero
   ok      float32 infinity and NaN bits are reported non-finite; 1.0 and the smallest subnormal are finite
 nine exponent clusters: status 0, significand 0x8000000001, stages 0
@@ -62,6 +62,7 @@ static exact_dot_scratch_t scratch;            /* about 1.6 MB: not on the stack
 
 int dot(const uint16_t *w_bf16, const uint32_t *x_f32_bits, size_t k,
         exact_f40_t *x_work /* k entries */, exact_f40_t *result) {
+    if (k > EXACT_DOT_MAX_K) return -1;
     for (size_t j = 0; j < k; ++j) {
         if (!exact_f32_bits_is_finite(x_f32_bits[j])) return -1;
         x_work[j] = exact_f40_from_f32_bits(x_f32_bits[j]);
@@ -123,9 +124,14 @@ limbs. It subtracts the sign totals before rounding. Wide rows and inputs
 below the staged alignment range go directly to this calculation. Their
 stage count is zero because they use no 40-place input splits.
 
-On the compact path, each stage takes every input bit within 40 binary places of the largest exponent still outstanding. An integer test ends the loop once the remaining terms cannot change the rounded result. The three-term and 576-column examples above take two stages and one stage respectively.
+Only nonzero products count toward this width. The example pads a two-column
+sum, `1 + 2^-68`, to 1536 columns with zero products. Both rows round to
+one in two stages. A zero product still occupies a column for the row-length
+limit, and the checked call still rejects a nonfinite weight paired with zero.
 
-Until `2026-12-01` the loop also stopped after eight stages whether or not it had finished. A row whose inputs sit in nine separated exponent clusters, with an exact rounding tie at the top, was then rounded **the wrong way, with nothing reporting it**: `1 + 2^-40`, six cancelling pairs, and a final `+2^-400` came back as `1` where the exact sum rounds to `1 + 2^-39`. The last line of the run is that row. The limit is now 1640 stages, which is more than a 16-bit exponent field can require, so the loop always finishes; the checked call would return `EXACT_DOT_ERR_NOT_CLOSED` if it ever did not.
+On the compact path, each stage takes every input bit within 40 binary places of the largest exponent still outstanding. An integer bound can certify the final rounding before the last stage. It is conservative. In the padded example, even a change of either sign by `2^-68` would round back to one, yet the computation takes a second stage. The three-term cancellation example takes two stages and the 576-column example takes one.
+
+Until `2026-12-01`, the staged loop stopped after eight stages. The nine-cluster example starts at the rounding midpoint `1 + 2^-40`. Six pairs cancel, and the final `+2^-400` puts the exact sum just above the midpoint. The old loop missed that term and returned `1` with a success status. The current wide path retains the term and rounds up to `1 + 2^-39`. The printed significand is `0x8000000001` and the stage count is zero. The separate compact path has a 1640-stage limit and the checked entry point reports `EXACT_DOT_ERR_NOT_CLOSED` if that path exhausts its stages.
 
 Inputs made from `float` values cannot reach nine such clusters by exponent range alone, but nothing in the type stops a caller building them, and the example does.
 
