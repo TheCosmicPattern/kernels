@@ -43,6 +43,15 @@
 #ifndef ARGMAX_PRESCREEN_H
 #define ARGMAX_PRESCREEN_H
 
+/*
+ * Fast-math (-ffast-math / -ffinite-math-only / -fassociative-math) invalidates
+ * the IEEE-754 binary64 rounding-bound guarantees proved below. Refuse it at
+ * compile time so a silent flag change cannot break the argmax certificate.
+ */
+#if defined(__FAST_MATH__)
+#error "argmax_prescreen.h requires strict IEEE-754 rounding; compile without -ffast-math."
+#endif
+
 #include <stddef.h>
 #include <stdint.h>
 
