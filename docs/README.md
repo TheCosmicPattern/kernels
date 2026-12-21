@@ -1,6 +1,8 @@
 # Choose a kernel
 
-Each computation header compiles independently as C99. The examples require no model files. The CLI and measurement programs additionally use POSIX file access. Run `make verify standalone examples check-tools`; the file-tool checks require standard-library Python.
+> **Navigation:** [`TheCosmicPattern`](https://github.com/TheCosmicPattern/TheCosmicPattern) › [`kernels`](../README.md) › **`docs/README.md`** · [Postmortem](POSTMORTEM.md) · [Open Statements](../OPEN_STATEMENTS.md)
+
+Every header below preserves the exact piece of state that rounding, truncation, or flat framing otherwise drops — unrounded products, exponent windows, separate sum/count tracks, byte positions, or stored parity checks. Each computation header compiles independently as C99, and the examples require no model files. The CLI and measurement programs additionally use POSIX file access. Run `make verify standalone examples check-tools`; the file-tool checks require standard-library Python.
 
 | Need | Header and argument | What to check before using it |
 |---|---|---|
