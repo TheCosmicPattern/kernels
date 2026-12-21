@@ -110,13 +110,13 @@ These entry points expect valid arrays and normalized F40 inputs. The checked ca
 | **A float32 infinity or NaN among the inputs** | `exact_f40_from_f32_bits()` reads it as an ordinary number | the same; test the bits first with `exact_f32_bits_is_finite()` |
 | **Scratch memory** | the caller supplies 1,667,072 bytes; the header allocates nothing | the same. Keep it static or on the heap, one per thread. |
 
-### One row this header used to get wrong
+### Wide-range cancellation and limb accumulation
 
 The three products $1,\;\pm 2^{-126},\;-1$ sum exactly to their middle term.
-With weights $(1,\pm 2^{-126},-2^{40})$ and inputs $(1,1,2^{-40})$, the
-staged calculation used to return a successful zero. The small product had
-survived only as a sign when the two units cancelled. The example checks
-both signs and all six column orders for every exponent from −133 to −121.
+With weights $(1,\pm 2^{-126},-2^{40})$ and inputs $(1,1,2^{-40})$, a naive
+124-bit staged accumulator can lose the small product when the two units
+cancel. The example checks both signs and all six column orders for every
+exponent from −133 to −121.
 
 The row's product exponents and length bound the number of bits needed by
 either sign. If that bound exceeds the 124-bit accumulator, the routine
@@ -132,7 +132,7 @@ limit, and the checked call still rejects a nonfinite weight paired with zero.
 
 On the compact path, each stage takes every input bit within 40 binary places of the largest exponent still outstanding. An integer bound can certify the final rounding before the last stage. It is conservative. In the padded example, even a change of either sign by `2^-68` would round back to one, yet the computation takes a second stage. The three-term cancellation example takes two stages and the 576-column example takes one.
 
-Until `2026-12-01`, the staged loop stopped after eight stages. The nine-cluster example starts at the rounding midpoint `1 + 2^-40`. Six pairs cancel, and the final `+2^-400` puts the exact sum just above the midpoint. The old loop missed that term and returned `1` with a success status. The current wide path retains the term and rounds up to `1 + 2^-39`. The printed significand is `0x8000000001` and the stage count is zero. The separate compact path has a 1640-stage limit and the checked entry point reports `EXACT_DOT_ERR_NOT_CLOSED` if that path exhausts its stages.
+In the nine-cluster example, the sum starts at the rounding midpoint `1 + 2^-40`, six pairs cancel, and the final `+2^-400` places the exact sum just above the midpoint. The wide path retains that term and rounds up to `1 + 2^-39` (printed significand `0x8000000001`, stage count `0`). The separate compact path enforces a 1640-stage limit, and the checked entry point returns `EXACT_DOT_ERR_NOT_CLOSED` if that limit is exhausted. Historical fixes are logged in [`ERRATA.md`](../ERRATA.md).
 
 Inputs made from `float` values cannot reach nine such clusters by exponent range alone, but nothing in the type stops a caller building them, and the example does.
 
@@ -146,7 +146,7 @@ Inputs made from `float` values cannot reach nine such clusters by exponent rang
   Env 4 (Input K=576 Row)      : stages = 1, reversed and shuffled bit-exact = YES, YES (73.0 us)
 ```
 
-The front page's "FP32 drifts up to 2.0" is the `Env 2b` line. Until 2026-12-02 nothing in the repository printed it, and this page said the long row was shuffled where the program only reversed it; both are now what the program does.
+The front page's "FP32 drifts up to 2.0" comes directly from the `Env 2b` line above.
 
 ## Related work a reader will ask about
 
