@@ -9,10 +9,10 @@
  *
  * Precision and scope:
  *   - Storage overhead: 0 extra bytes (exact 16.0 bpw in-place layout).
- *   - Precision trade-off: repurposes the 2 least-significant mantissa bits (b0..b1) of
- *     each weight (a change of up to 3 parts in 128, 2.34%, leaving 5 mantissa bits — still
- *     8x finer than FP8 E5M2's 2 mantissa bits) in exchange for protecting all 14 upper
- *     bits (where single-bit exponent/sign silent data corruption causes NaN / 1e38 blowups).
+ *   - The partner's record replaces the two lowest fraction bits. For a finite
+ *     normal weight the relative change is at most 3/128. For exponent field
+ *     zero the absolute change is at most 3 * 2^-133, and zero can become
+ *     nonzero. For exponent field 255 an infinity can become a NaN or vice versa.
  *   - Bit-exact recovery applies to bits [15:2] of every protected block; use bf16_wind13.h
  *     instead when strict 16-bit lossless weight preservation is required.
  *

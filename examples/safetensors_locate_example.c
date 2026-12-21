@@ -89,13 +89,18 @@ int main(void) {
                     && t.dtype == ST_DTYPE_I64 && t.begin == base + 32u && t.end == base + 48u,
                     "I64 [2] located with exact byte range");
 
-        size_t cur = 0u, seen = 0u;
-        int meta_seen = 0;
-        while (st_next(BUF, len, &cur, &t) == ST_OK) {
-            if (t.name_len == 12u && memcmp(t.name, "__metadata__", 12u) == 0) meta_seen = 1;
-            ++seen;
+        const char *names[] = {"f", "weight", "idx"};
+        size_t cur = 0u;
+        int in_order = 1;
+        for (size_t i = 0; i < sizeof names / sizeof names[0]; ++i) {
+            if (st_next(BUF, len, &cur, &t) != ST_OK ||
+                t.name_len != strlen(names[i]) || memcmp(t.name, names[i], t.name_len) != 0) {
+                in_order = 0;
+                break;
+            }
         }
-        all &= line(seen == 3u && !meta_seen, "st_next yields the 3 tensors and skips __metadata__");
+        all &= line(in_order && st_next(BUF, len, &cur, &t) == ST_NOT_FOUND,
+                    "st_next yields f, weight, idx in header order, skips metadata and reports end");
     }
 
     /* ---- 3. Failing twin: a metadata value equal to a tensor name ---- */

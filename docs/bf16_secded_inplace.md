@@ -24,13 +24,15 @@ or, by hand,
 cc -std=c99 -O2 -Wall -Wextra -Werror -Iinclude -o bf16_secded_inplace_example examples/bf16_secded_inplace_example.c && ./bf16_secded_inplace_example
 ```
 
-It needs no model file. It prints:
+The example generates its own weights. Its first checks print the following results. The balanced format runs next.
 
 ```text
 encoding changed 444 of 576 weights; mean relative change 0.695%, largest 2.344%; bytes added: 0
   ok      encoding rewrites the two lowest mantissa bits of each weight and leaves the upper 14 bits alone
   ok      the largest change to a weight is more than one part in 128 and at most three
   ok      the last 10 weights of a 586-weight row, past the final pair of blocks, are not touched
+  ok      every BF16 word admits all four low-bit settings in either format, including zero and infinity
+  ok      encoding reverses the exact winning row at both zero and one
   ok      an undamaged encoded row reports every block clean and is not modified
 single-bit faults in bits 15..2 of one block: 224 of 224 repaired exactly
   ok      every one of the 224 single-bit faults is located and repaired bit for bit
@@ -48,7 +50,6 @@ one weight overwritten whole, 16 positions x 6 values: plain decoding flags 96 o
 overwrite plus one flipped bit in another in-range weight: 2400 of 2400 refused; plus two flipped bits: 3200 of 10800 refused, 7600 "repaired" wrongly
   ok      with one more flipped bit elsewhere the whole-code check refuses the repair every time
   ok      with two more flipped bits in one other weight some repairs pass the check and are wrong: an even change moves no parity
-PASS  every line above holds.
 ```
 
 The one-, two- and three-bit lines are exhaustive for one block: every single fault, every pair and every triple of faults among its 224 protected bits, not a sample.
@@ -77,7 +78,8 @@ Each row is a line of the run above.
 
 | | what happens | what that asks of the caller |
 | :--- | :--- | :--- |
-| **The weights change** | Encoding rewrote 444 of 576 weights. A weight moves by at most 3 parts in 128 of its power of two: 2.34% at worst, 0.70% on average in this run. The upper 14 bits are never touched. | Decide whether your model tolerates that before using this. If the weights must stay bit-identical, this is the wrong header; [`bf16_wind13.h`](bf16_wind13.md) is lossless. |
+| **Finite normal weights** | For fraction field $f$, replacing its low two bits changes the magnitude by at most $3/(128+f)$ of the original. In this run 444 of 576 weights changed, by 0.70% on average over all 576. | Measure the effect on your model. [`bf16_wind13.h`](bf16_wind13.md) preserves the full word. |
+| **Zero, subnormals and infinities** | In the smallest bin, one fraction step is $2^{-133}$. With the same weight and a different partner, zero can become three steps, and one step can become three (a 200% increase). An all-ones exponent with zero fraction denotes infinity. Changing its fraction from 0 to 3 makes it a NaN. Both transitions can reverse. | Check whether your application relies on exact zeros or on preserving the distinction between infinity and NaN. |
 | **One flipped bit among the upper 14** | Located and repaired exactly, in all 224 positions of a block. | The partner's stored code must be intact. |
 | **Two flipped bits in one block** | Flagged, in all 24,976 pairs. None is "repaired" into a third value and none passes as clean. | Reload the row. The header cannot repair it. |
 | **Three flipped bits in one block** | In the legacy layout, 31,136 of 1,848,224 triples are repaired wrongly. They differ from a singleton by an invisible rectangle. The odd/odd check detects 12,544 of the 43,680 triples of that shape. The balanced format below distinguishes more of those rectangles. | Confirm against a known-good copy when higher-weight faults are possible. The pre-2026-12-02 CRC covered 23 bits rather than 24; all 2,000 old-format blocks in the migration test were refused. Migrate from a verified clean copy. |

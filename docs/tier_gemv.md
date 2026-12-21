@@ -24,7 +24,7 @@ Let $P=255(2^{24}-1)2^{506}$ be the maximum product in these units. Every intege
 
 ### When does a zero cost space?
 
-An empty chunk and a chunk containing one zero product have the same sum. Only the first can merge into a state with `UINT64_MAX` terms. Even a representation that never displays a count must distinguish lengths to enforce this rule. For different lengths append enough zeros to just fill the shorter one.
+An empty chunk and a chunk containing one zero product have the same sum. Only the first can merge into a state with `UINT64_MAX` terms. Even a representation that never displays a count must distinguish lengths to enforce this rule. For different lengths append enough zeros to just fill the shorter one. The [F40 row example](exact_dot_f40.md#one-row-this-header-used-to-get-wrong) uses both counts in one call. The full column count governs admission, and only nonzero products contribute to the arithmetic width.
 
 **The exact sum and count together require 666 bits in the worst case.** This is a fixed-width information bound for arbitrary finite inputs and exact state recovery. Let $N=2^{64}-1$. At length $n$ the integer sum $q$ lies between $-nP$ and $nP$. Consecutive lengths occupy disjoint consecutive intervals under
 
@@ -69,6 +69,8 @@ The measurement tool selects a BF16 `lm_head.weight`, falling back to `model.emb
 cc -std=c99 -O3 -Wall -Wextra -Werror -Iinclude -o measure_tier_gemv tools/measure_tier_gemv.c
 ./measure_tier_gemv model.safetensors hidden.f32
 ```
+
+An optional third argument sets the minimum number of tiers before screening for an early finish. The default is three. Zero permits the first check after the first active tier. A count above the available tiers keeps the full evaluation.
 
 ## Edges
 

@@ -1,16 +1,19 @@
 # Contributing
 
-This repository measures things. The highest-value contribution is a
-**measurement that does not reproduce**, or a **baseline we got wrong**. An
-objection does not have to arrive as a pull request: see
-[`OUTSIDE_REPORTS.md`](OUTSIDE_REPORTS.md).
+A measurement you cannot reproduce, an incorrect baseline or an input that
+changes a claimed result is worth reporting. [Open a report](OUTSIDE_REPORTS.md)
+with the command, expected result and actual output.
 
-## What is claimed, so you know what to attack
+## Reproduce a result
 
 Each page under `docs/` states the assumptions behind its claims. The examples
 below fail on specific counterexamples. `make verify` runs additional checks
 in `src/bf16wind.c`. A new case is especially useful when the previous examples
-still pass. Here is where to try it.
+still pass. Build the checkpoint commands with `make bf16wind tools`.
+For a sharded checkpoint, `bf16wind inspect` accepts multiple files.
+`bf16wind verify` accepts one file containing an output head or tied embedding.
+With no checkpoint argument it tries the default file and generates a small
+matrix if that file is absent. The command prints which input it used.
 
 | claim | where it is printed | run |
 | :--- | :--- | :--- |

@@ -21,7 +21,8 @@
  *
  *   ./bf16wind pack <in_bf16.bin> <out.bf16w13> <rows> <cols>
  *       Losslessly packs a raw BF16 matrix (rows x cols) into fixed-stride
- *       13.01-bpw .bf16w13 format and verifies bit-exact round-trip.
+ *       .bf16w13 rows and verifies bit-exact round-trip. Each row uses one
+ *       header byte and ceil(13 * cols / 8) payload bytes.
  *
  *   ./bf16wind unpack <in.bf16w13> <out_bf16.bin> <rows> <cols>
  *       Unpacks a .bf16w13 file back to bit-exact IEEE-754 BF16.
@@ -161,7 +162,7 @@ static int verify_exact_dot_suite(const uint16_t *live_row, size_t K) {
     x_cancel[2].m = 1ULL << 39; x_cancel[2].xw = EXACT_F40_BIAS - 41u;   /* 2^-41 */
     size_t st_cancel = 0u;
     exact_f40_t r_cancel = exact_dot_bf16_f40(w_cancel, x_cancel, 3u, S, &st_cancel);
-    if (r_cancel.m != (1ULL << 39) || (r_cancel.xw & EXACT_F40_EXP_MASK) != (EXACT_F40_BIAS - 41u)) {
+    if (r_cancel.m != (1ULL << 39) || r_cancel.xw != EXACT_F40_BIAS - 41u) {
         fprintf(stderr, "Test 1 (+1 - 1 + 2^-41) failed!\n");
         free(S);
         return 1;
@@ -181,7 +182,8 @@ static int verify_exact_dot_suite(const uint16_t *live_row, size_t K) {
         {2,0,1,3},{2,0,3,1},{2,1,0,3},{2,1,3,0},{2,3,0,1},{2,3,1,0},
         {3,0,1,2},{3,0,2,1},{3,1,0,2},{3,1,2,0},{3,2,0,1},{3,2,1,0}
     };
-    exact_f40_t ref_p = exact_dot_bf16_f40(w4, x4, 4u, S, NULL);
+    /* The large terms cancel; 1 + 2^-41 rounds to positive one in F40. */
+    exact_f40_t ref_p = { 1ULL << 39, EXACT_F40_BIAS };
     size_t perm_matches = 0u;
     for (size_t p = 0u; p < 24u; ++p) {
         uint16_t wp[4];
@@ -213,7 +215,7 @@ static int verify_exact_dot_suite(const uint16_t *live_row, size_t K) {
         float acc = 0.0f;
         for (size_t i = 0u; i < 4u; ++i) { wp[i] = w24[perms[p][i]]; acc += f24[perms[p][i]]; }
         exact_f40_t rp = exact_dot_bf16_f40(wp, x24, 4u, S, NULL);
-        if (rp.m == (1ULL << 39) && (rp.xw & EXACT_F40_EXP_MASK) == EXACT_F40_BIAS + 1u) exact24++;
+        if (rp.m == (1ULL << 39) && rp.xw == EXACT_F40_BIAS + 1u) exact24++;
         if (acc == 0.0f) seen_float[0] = 1; else if (acc == 1.0f) seen_float[1] = 1; else if (acc == 2.0f) seen_float[2] = 1;
         float d = acc > 2.0f ? acc - 2.0f : 2.0f - acc;
         if (d > worst24) worst24 = d;
@@ -257,10 +259,10 @@ static int verify_exact_dot_suite(const uint16_t *live_row, size_t K) {
     exact_f40_t r_wide = exact_dot_bf16_f40(w_wide, x_wide, 4u, S, NULL);
     /* Expected: 2^-100 + 2^-133 -> m = (1ULL << 39) | (1ULL << 6), exp = BIAS - 100 */
     if (r_wide.m != ((1ULL << 39) | (1ULL << 6))
-        || (r_wide.xw & EXACT_F40_EXP_MASK) != (EXACT_F40_BIAS - 100u)) {
-        fprintf(stderr, "200-octave + subnormal test failed (m=0x%llx, e=%llu)\n",
+        || r_wide.xw != EXACT_F40_BIAS - 100u) {
+        fprintf(stderr, "200-octave + subnormal test failed (m=0x%llx, xw=0x%llx)\n",
                 (unsigned long long)r_wide.m,
-                (unsigned long long)(r_wide.xw & EXACT_F40_EXP_MASK));
+                (unsigned long long)r_wide.xw);
         free(S);
         return 1;
     }
@@ -521,8 +523,13 @@ static int inspect_main(int nfiles, char **files) {
     printf("rows                : %llu, of %llu weights\n", t.rows, t.weights);
     printf("rows over span 31   : %llu (counted at their raw size: the format does not hold them)\n", t.over);
     printf("widest row span     : %u\n", t.widest);
-    printf("bytes raw / packed  : %llu / %llu (%.4f bits per weight)\n", t.raw_bytes, t.packed_bytes,
-           t.weights ? 8.0 * (double)t.packed_bytes / (double)t.weights : 0.0);
+    const char *size_label = t.over ? "bytes raw / estimated payload (packed rows plus raw rows)"
+                                    : "bytes raw / packed  ";
+    printf("%s: %llu / %llu", size_label, t.raw_bytes, t.packed_bytes);
+    if (t.weights)
+        printf(" (%.4f bits per weight)\n", 8.0 * (double)t.packed_bytes / (double)t.weights);
+    else
+        puts(" (bits per weight undefined: no weights)");
     printf("bit errors          : %llu after pack and unpack of every row that fits\n", t.bit_errors);
     printf("row spans           :");
     for (unsigned s = 0u; s < 256u; ++s) if (t.span_hist[s]) printf(" %u:%llu", s, t.span_hist[s]);
@@ -628,7 +635,7 @@ static int convert_file(int pack, char **args) {
 int main(int argc, char **argv) {
     const char *cmd = (argc >= 2) ? argv[1] : "verify";
 
-    if (strcmp(cmd, "verify") == 0) {
+    if (strcmp(cmd, "verify") == 0 && argc <= 3) {
         const char *st_path = (argc >= 3)
             ? argv[2]
             : "models/SmolLM2-135M-Instruct/model.safetensors";

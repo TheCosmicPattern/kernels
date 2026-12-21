@@ -44,6 +44,8 @@ On `SmolLM2-135M-Instruct/model.safetensors` (a 269,060,552-byte file; no weight
 - Every byte range and the tensor count agree, tensor for tensor, with an independent `json`-based parse of the same header.
 - The old **≈ 74 ns per tensor** measurement timed repeated enumeration. It did not time named lookup. The tool now labels this quantity `enumeration rate`; named lookups are checked separately before timing.
 
+An empty tensor list and one tensor of shape `[0]` both occupy zero data bytes. The first has no name to look up and no per-tensor rate. The second has one header entry to enumerate and compare by name. The measurement reports that difference even when byte coverage agrees.
+
 ## Verify
 
 ```bash

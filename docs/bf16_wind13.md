@@ -2,7 +2,7 @@
 
 One C99 file. It includes `<stddef.h>` and `<stdint.h>` and nothing else, and calls nothing from libc.
 
-Use this representation when rows fit a narrow exponent window and direct access matters. The example exercises reconstruction, refused rows, buffer limits and the accumulator.
+Use this representation for equal-length rows that all fit the exponent window when you need direct access. The example checks all 65,536 BF16 bit patterns in eight windows. It compares each packed bit with the specified layout before decoding, so a packer and decoder that agree on the wrong layout fail. Separate cases exercise refused rows, buffer limits and the accumulator.
 
 ## What it does
 
@@ -10,7 +10,7 @@ A bfloat16 weight is 16 bits: 1 sign, 8 exponent, 7 mantissa. Within one row of 
 
 - **Lossless.** Unpacking returns the original 16 bits of every weight.
 - **Fixed size per row.** A row of `K` weights takes `1 + ceil(13K / 8)` bytes, so row `r` starts at `r` times that. No preceding row needs decoding. Indexed compressed blocks offer another access trade-off; this repository's zlib and lzma comparison uses unindexed streams.
-- **3 bits saved per weight**, less one byte per row: 18.7% smaller for a 576-column row.
+- **Stored size.** The row uses one header byte and rounds its 13-bit payload up to a whole byte. For 576 weights this is 937 bytes versus 1,152 raw, a saving of 18.7%. For three weights both forms take six bytes.
 
 ## Try it
 
@@ -27,12 +27,15 @@ cc -std=c99 -O2 -Wall -Wextra -Werror -Iinclude -o bf16_wind13_example examples/
 [`examples/bf16_wind13_example.c`](../examples/bf16_wind13_example.c) needs no model file. It prints:
 
 ```text
+All 65,536 BF16 bit patterns match the wire layout and decode exactly.
+Identical negative bucket arrays: the base bytes distinguish 1 - 1 from 1 - 2.
 row sizes from 0 through 4095 agree; unrepresentable size refused: yes
 row of 576 weights: 1152 bytes raw, 937 bytes packed (13.0139 bits per weight)
 row 2 read at byte offset 1874 without reading rows 0 and 1: every bit identical
 row with one exact zero: exponent span 127, packer returned 1 (span overflow), output untouched
 buffers one byte short: refused by pack and by unpack
 a row of infinities and NaNs, and a row of zeros and subnormals: each read back bit for bit
+signed zeros beside a normal: exponent 31 round-trips, exponent 32 is refused before writing
 the 1 KiB accumulator: 65 of 65 rows (the last of zeros, subnormals and small normals) give all 64 bucket sums exactly
   reading exponent field 0 with an implicit leading one would change that last row's sums: it would
 PASS  packed rows read back bit for bit; an unpackable row is refused whole.
@@ -43,15 +46,24 @@ PASS  packed rows read back bit for bit; an unpackable row is refused whole.
 ```c
 #include "bf16_wind13.h"
 
-size_t stride = bf16_wind13_row_bytes(K);               /* bytes per packed row */
-
-if (bf16_wind13_pack_row(row, K, dst, stride, NULL) != BF16_WIND13_OK) {
-    /* this row does not fit the format: store it another way */
+int main(void) {
+    const uint16_t row[] = {0x3f80, 0xbf80, 0x4000}; /* 1, -1, 2 */
+    uint8_t packed[6]; /* one header byte and 39 payload bits */
+    uint16_t restored[3];
+    size_t written;
+    if (bf16_wind13_pack_row(row, 3, packed, sizeof packed, &written) != BF16_WIND13_OK)
+        return 1;
+    if (bf16_wind13_unpack_row(packed, written, 3, restored) != BF16_WIND13_OK)
+        return 1;
+    for (size_t i = 0; i < 3; ++i)
+        if (restored[i] != row[i]) return 1;
+    return 0;
 }
-bf16_wind13_unpack_row(file + r * stride, stride, K, out);   /* row r, directly */
 ```
 
-`bf16_wind13_measure_row()` reports a row's lowest and highest exponent and whether it fits, without packing it.
+`bf16_wind13_measure_row()` reports the lowest and highest exponent of a supplied row. An empty row fits. With a null input pointer and positive width the function returns `applicable = 0` and leaves the range fields at zero. A supplied row of signed zeros has measured span zero and fits.
+
+Once all equal-width rows are packed, row `r` begins at byte `r * bf16_wind13_row_bytes(K)`. For a third-row read, see [the multi-row example](../examples/bf16_wind13_example.c). If a row is refused, the caller must keep its original words or record an alternative representation before relying on that layout.
 
 ## What to know before relying on it
 
@@ -70,8 +82,8 @@ The caller supplies valid arrays and checks the returned status before using out
 | | what the header does | what that asks of the caller |
 | :--- | :--- | :--- |
 | **A row that does not fit** | If a row's exponents span more than 31, `bf16_wind13_pack_row()` returns `BF16_WIND13_ERR_SPAN_OVERFLOW` **and writes nothing**. It never truncates a weight to make it fit. | Check the return value. The header has no second encoding for such a row. The companion proposal's answer is to leave any tensor that has one in its original form. |
-| **An exact zero** | `+0` and `-0` have exponent field 0. A row that holds one beside ordinary weights therefore spans far more than 31 and **is refused**, as the example shows. A row that is zero throughout fits. | Expect this for pruned or masked matrices. Measure before choosing the format. |
-| **Subnormals, infinities, NaN** | No special case. Each is a sign, an exponent field and a mantissa like any other weight, and counts toward the row's span. | Nothing, beyond the row fitting. |
+| **An exact zero** | Both signed zeros have exponent field 0. A nonempty row containing either one fits exactly when its largest exponent field is at most 31. The example changes that field from 31 to 32 with the same signed zeros. | Measure masked and pruned rows too. For an accepted row both zero signs survive unpacking. |
+| **Subnormals, infinities, NaNs** | Packing and unpacking preserve the exact bits when the row fits, including a NaN's payload. | The accumulator uses a finite-weight lookup table. Bitwise round-trip of a NaN or infinity establishes storage fidelity only. |
 | **Buffer sizes** | Packing and unpacking both return `BF16_WIND13_ERR_BUF_TOO_SMALL` if the buffer is shorter than `bf16_wind13_row_bytes(K)`. | Size buffers with that function. |
 | **Size overflow** | `bf16_wind13_row_bytes(K)` returns zero if the exact stride is unrepresentable. Packing, unpacking and accumulation refuse unrepresentable array sizes. | Check for zero before allocating or multiplying by a row count. |
 | **Byte order** | The 13-bit fields are written as a little-endian bit stream, one byte at a time. | Nothing: the bytes are the same on any host. |
@@ -79,7 +91,9 @@ The caller supplies valid arrays and checks the returned status before using out
 
 The header also contains `bf16_wind13_accum_csa64()`, which adds a packed row into a 1,024-byte carry-save plane (32 relative exponents × 2 sign faces × 2 words) without unpacking it. It expects a per-column lookup table that the caller builds, in the layout [`exact_dot_f40.h`](exact_dot_f40.md) builds in its own scratch area (`col_lut`, filled by `exact_col_build()`). The example checks every one of its 64 bucket sums against a sum formed independently, on 64 ordinary rows and one of zeros, subnormals and small normals. That check found, on 2026-12-02, that the function read exponent field 0 with an implicit leading one, so an exact zero added `128·q` and a subnormal `(128 + m)·q`; it now reads them as the exact dot product does (nothing, and `2m·q`). The example also shows the old reading would change that row's sums.
 
-The carry-save bucket sums are unsigned 64-bit sums. To interpret a bucket as an ordinary integer rather than a sum modulo $2^{64}$, its total must fit. The example's 20-bit column values ensure that bound. The 1 KiB counts only the bucket plane; the per-column lookup table is additional memory.
+**Combining rows.** With unit activation, the one-weight rows `−1` and `−2` produce identical 1 KiB arrays. Both have coefficient 128 at negative offset zero. Their base exponent fields are 127 and 128. Beside the row for `+1`, the first cancels exactly and the second leaves `−1`. At a common activation scale, combine coefficients with the same sign and the same **base plus offset**. A shared 32-slot plane can hold all occupied exponent fields directly when the highest and lowest differ by at most 31. The standalone example checks the two sums from the packed rows.
+
+Bucket sums use unsigned 64-bit arithmetic. For an ordinary integer sum the combined coefficient must fit. The example's 20-bit column values ensure that bound for its individual rows. The 1 KiB counts only the bucket plane; the per-column lookup table is additional memory.
 
 ## What is checked
 
@@ -99,7 +113,9 @@ On `Qwen3-0.6B` 4-bit, whose bfloat16 tensors are the quantization scales and bi
 
 `make verify` exercises generated rows. With `./bf16wind verify model.safetensors`, it reads up to 256 actual rows of `lm_head.weight`, or the tied `model.embed_tokens.weight` if the head is absent. Their declared width is retained. An explicitly supplied invalid file is refused. Every selected row is measured, packed and unpacked; a row that does not fit stops this suite. A separate four-weight row spanning 200 exponents must be refused.
 
-[`tools/compare_compressors.py`](../tools/compare_compressors.py) compares the same tensors under the winding, `zlib -9` and `lzma`. On `SmolLM2-135M-Instruct` (2026-12-02), the sizes were `13.0122`, `12.7084` and `11.3380` bits per weight. These are measurements of those tensors. The two compressed streams are smaller and have no row index in this experiment. A matrix with scattered exact zeros can have many rows that do not fit the winding.
+[`tools/compare_compressors.py`](../tools/compare_compressors.py) compares all selected 2D bfloat16 tensors across the supplied shards. If a selected tensor declares bytes that cannot be read, the command names it and exits before printing any aggregate. Otherwise the winding, `zlib -9` and `lzma` measurements cover the same bytes. On `SmolLM2-135M-Instruct` (2026-12-02), the sizes were `13.0122`, `12.7084` and `11.3380` bits per weight. The two compressed streams are smaller and have no row index in this experiment. A matrix with scattered exact zeros can have many rows that do not fit the winding.
+
+For three rows of eight weights, `bf16wind pack` writes 42 bytes when every row fits. The third row starts at byte 28. If the middle row exceeds the window, `pack` reports row 1 (counting from zero) and preserves the destination. On the corresponding tensor, `inspect` and the compressor comparison count 14 + 16 + 14 = 44 bytes of estimated payload. Byte 30 would be the start of the third row in a mixed layout storing those payloads consecutively. Such a format would also need to identify the raw row. Run `make check-tools` to exercise both inputs.
 
 ## Where this is meant to go
 

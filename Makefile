@@ -3,6 +3,11 @@ CFLAGS  ?= -std=c99 -O3 -Wall -Wextra -Werror
 PYTHON  ?= python3
 INCLUDE := -Iinclude
 TOOLS   := measure_argmax measure_tier_gemv measure_safetensors_locate
+KERNELS := argmax_prescreen bf16_secded_inplace bf16_wind13 epoch_stream \
+           exact_dot_f40 mersenne_tess safetensors_locate tier_gemv
+PUBLIC_HEADERS := $(addprefix include/,$(addsuffix .h,$(KERNELS)))
+EXAMPLE_NAMES := $(patsubst exact_dot_f40,exact_dot,$(KERNELS))
+PUBLIC_EXAMPLES := $(addprefix examples/,$(addsuffix _example.c,$(EXAMPLE_NAMES)))
 
 .PHONY: all verify standalone examples tools check-tools clean
 
@@ -15,7 +20,7 @@ verify: bf16wind
 	./bf16wind verify
 
 # Each computation header must compile without the rest of this repository.
-standalone:
+standalone: $(PUBLIC_HEADERS)
 	@set -e; for h in include/*.h; do \
 	  n=$$(basename $$h); t=$$(mktemp -d); \
 	  cp $$h $$t/; \
@@ -24,7 +29,7 @@ standalone:
 	  echo "standalone OK  $$n"; rm -rf $$t; \
 	done
 
-examples:
+examples: $(PUBLIC_EXAMPLES)
 	@set -e; for c in examples/*_example.c; do \
 	  n=$$(basename $$c .c); \
 	  $(CC) $(CFLAGS) $(INCLUDE) -o $$n $$c; ./$$n; rm -f $$n; \

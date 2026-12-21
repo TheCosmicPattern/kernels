@@ -5,6 +5,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdint.h>
+#include <inttypes.h>
+#include <errno.h>
 #include <string.h>
 #include <fcntl.h>
 #include <sys/types.h>
@@ -12,6 +14,18 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include "safetensors_locate.h"
+
+/* Parse the complete unsigned decimal count used by the measurement tools. */
+static inline int kernel_count_arg(const char *text, size_t *value) {
+    if (*text == '+') ++text;
+    if (*text < '0' || *text > '9') return 0;
+    char *end;
+    errno = 0;
+    uintmax_t count = strtoumax(text, &end, 10);
+    if (*end || errno == ERANGE || count > SIZE_MAX) return 0;
+    *value = (size_t)count;
+    return 1;
+}
 
 typedef struct {
     const uint8_t *bytes;

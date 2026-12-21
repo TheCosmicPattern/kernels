@@ -49,6 +49,21 @@ int main(void) {
     all &= line(pins > N / 16 - N / 64 && pins < N / 16 + N / 64,
                 "on random bytes about one byte in sixteen is a pin");
 
+    /* Exact aliasing and chunk boundaries are part of the buffer API. */
+    memcpy(hurt, src, N);
+    epoch_init(&st);
+    size_t in_place_pins = epoch_encode_buf(&st, hurt, hurt, 1);
+    in_place_pins += epoch_encode_buf(&st, hurt + 1, hurt + 1, N - 1);
+    int in_place = in_place_pins == pins && memcmp(hurt, framed, N) == 0;
+    epoch_init(&st);
+    in_place_pins = epoch_decode_buf(&st, hurt, hurt, N - 1);
+    epoch_state_t before_empty = st;
+    in_place &= epoch_decode_buf(&st, NULL, NULL, 0) == 0 &&
+                st.whole == before_empty.whole && st.pin == before_empty.pin;
+    in_place_pins += epoch_decode_buf(&st, hurt + N - 1, hurt + N - 1, 1);
+    all &= line(in_place && in_place_pins == pins && memcmp(hurt, src, N) == 0,
+                "in-place chunks preserve every frame, decoded byte and pin count across an empty call");
+
     /* For every state and every source byte the framed byte is different:
      * one byte in, one byte out, nothing lost, at each step. */
     int bijective = 1;
@@ -145,18 +160,20 @@ int main(void) {
 
     /* The split: for every whole, delta and section, fwd ^ aft ^ un is the
      * whole and un is a codeword; the returned mask is zero only for section 0. */
-    int split = 1, slips_seen = 0;
+    int split = 1;
     for (int whole = 0; whole < 256; ++whole)
         for (int delta = 0; delta < 256; ++delta)
             for (int sec = 0; sec < 16; ++sec) {
                 uint8_t f, a, u;
                 uint8_t mask = epoch_lens_split((uint8_t)whole, (uint8_t)delta, (uint8_t)sec, &f, &a, &u);
-                if ((uint8_t)(f ^ a ^ u) != (uint8_t)whole || epoch_syndrome8(u) != 0) split = 0;
-                if ((mask != 0) != (sec != 0)) split = 0;
-                if (whole == 0 && delta == 0 && sec != 0 && mask != 0) ++slips_seen;
+                uint8_t leader = EPOCH_LEADER8[epoch_syndrome8((uint8_t)delta)];
+                /* Each section is the unique zero-syndrome byte with this high nibble. */
+                if (epoch_syndrome8(mask) != 0 || (mask >> 4) != sec ||
+                    a != (uint8_t)(leader ^ mask) || u != (uint8_t)(delta ^ a) ||
+                    f != (uint8_t)(whole ^ delta)) split = 0;
             }
-    all &= line(split && slips_seen == 15,
-                "fwd ^ aft ^ un = whole in all 1,048,576 cases; each of the 15 non-zero sections is reported");
+    all &= line(split,
+                "all 1,048,576 decompositions return the named section's exact mask and all three specified bytes");
 
     /* ---- Part 2: the edges ------------------------------------------------ */
     /* One framed byte damaged in transit. Nothing flags it. How much of the

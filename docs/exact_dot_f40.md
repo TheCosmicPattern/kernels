@@ -2,7 +2,7 @@
 
 One C99 file. It includes `<stddef.h>` and `<stdint.h>` and nothing else, declares no floating-point variable, and contains no multiplication or division of values: every product is a shift, an addition or a table lookup.
 
-[`examples/exact_dot_example.c`](../examples/exact_dot_example.c) exercises cancellation, the row-length limit, nonfinite weights and a nine-stage rounding tie. The input representation and conversion limits below are also part of the contract.
+[`examples/exact_dot_example.c`](../examples/exact_dot_example.c) exercises cancellation, the row-length limit, nonfinite weights and a rounding tie across nine exponent clusters. The input representation and conversion limits below are also part of the contract.
 
 ## What it computes
 
@@ -11,7 +11,7 @@ The sum of `W[j] × X[j]` over one row, where
 - `W` is an array of **bfloat16 bit patterns** (`uint16_t`: 1 sign bit, 8 exponent bits, 7 mantissa bits), and
 - `X` is an array of `exact_f40_t`, a sign, a 16-bit exponent and a 40-bit significand, which `exact_f40_from_f32_bits()` builds from the bits of a `float`.
 
-The sum is formed exactly, in integers, and rounded **once**, to nearest-even, to a 40-bit significand. Because nothing is rounded before the end, the result does not depend on the order of the columns.
+The sum is formed in integers and rounded **once**, to nearest-even, to a 40-bit significand. Changing the column order preserves the result. Different sums can still round to the same value. For example, 1 and 1+2⁻⁸⁰ both round to 1. [Selecting the winning row](argmax_prescreen.md#what-do-the-missing-rows-tell-us) requires comparing the unrounded scores in that case.
 
 It is **not** a general `double`-precision dot product. One operand is bfloat16, and the header uses that: a 7-bit mantissa makes each product one lookup in a 128-entry table built by repeated addition.
 
@@ -27,7 +27,7 @@ or, by hand,
 cc -std=c99 -O2 -Wall -Wextra -Werror -Iinclude -o exact_dot_example examples/exact_dot_example.c && ./exact_dot_example
 ```
 
-It prints:
+Selected output from the example follows. It also prints each of the twelve ways to order and bracket the three terms.
 
 ```text
 scratch area: 1667072 bytes; longest row: 1536 columns
@@ -41,10 +41,11 @@ order 210   float32 sum  0.000000e+00   exact  4.547474e-13   stages 2
   ok      1537-column row, unchecked call: the last column is dropped and the sum 1.0 comes back as 0
   ok      1537-column row, checked call: refused as too long, output untouched
   ok      bfloat16 NaN weight, checked call: refused as non-finite
-  ok      bfloat16 infinity weight, checked call: refused as non-finite
+  ok      bfloat16 infinity weight with a zero input: refused as non-finite
+  ok      zero columns with valid arrays: success, output replaced with zero
   ok      float32 infinity and NaN bits are reported non-finite; 1.0 and the smallest subnormal are finite
-nine exponent clusters: status 0, significand 0x8000000001, stages 9
-  ok      nine exponent clusters with a rounding tie: rounds up to 1 + 2^-39, in nine stages
+nine exponent clusters: status 0, significand 0x8000000001, stages 0
+  ok      nine exponent clusters: the last term breaks the tie in the wide sum
 PASS  every line above holds.
 ```
 
@@ -61,6 +62,7 @@ static exact_dot_scratch_t scratch;            /* about 1.6 MB: not on the stack
 
 int dot(const uint16_t *w_bf16, const uint32_t *x_f32_bits, size_t k,
         exact_f40_t *x_work /* k entries */, exact_f40_t *result) {
+    if (k > EXACT_DOT_MAX_K) return -1;
     for (size_t j = 0; j < k; ++j) {
         if (!exact_f32_bits_is_finite(x_f32_bits[j])) return -1;
         x_work[j] = exact_f40_from_f32_bits(x_f32_bits[j]);
@@ -74,17 +76,17 @@ int dot(const uint16_t *w_bf16, const uint32_t *x_f32_bits, size_t k,
 
 ## The edges
 
-**Can workers merge just their final rounding states?** On this path the
-leading bit is at position 124. At magnitude 2^100 the low unit is 2^−24.
+**Can workers merge their local rounding states?** On this path the
+leading bit is the 124th bit, counting the low bit as the first. At magnitude 2^100 the low unit is 2^−23.
 Adding either 2^−30 or 2^−31 in the same sign leaves identical fields,
-including the tail. The example checks both signs. Give opposite tiles
-the different tails in either order. Their exact sums are +2^−31 and
-−2^−31. No function of those two states can return both answers.
+including the tail. The example checks both signs. Now add the two tiles
+$(2^{100}+2^{-30})+(-2^{100}-2^{-31})$. The exact sum is $2^{-31}$.
+Exchange the two small magnitudes and the exact sum becomes
+$-2^{-31}$. Each worker still reports the same local fields in
+both cases. A merge using only those fields must return the same answer.
 This does not invalidate accumulation in the prescribed stage order.
-For BF16 × binary32, the existing [mergeable dot](tier_gemv.md) keeps
-all ten words and a count. Its example recovers both signs here. A
-smaller or larger number of bytes means little without the input format,
-maximum count and required result.
+The [binary32 merge example](../examples/tier_gemv_example.c) keeps the
+full integer sum and count and checks both signs in both merge orders.
 
 A different finite FP32 design could keep the entire integer sum in
 units of 2^−298. Each product has magnitude below 2^256. Even 2^21
@@ -103,15 +105,34 @@ These entry points expect valid arrays and normalized F40 inputs. The checked ca
 | | unchecked `exact_dot_bf16_f40()` | checked `exact_dot_bf16_f40_checked()` |
 | :--- | :--- | :--- |
 | **A row longer than 1536 columns** | shortened to 1536 with nothing to say so: a row whose only non-zero term is column 1537 comes back as 0 | returns `EXACT_DOT_ERR_ROW_TOO_LONG` and leaves the output untouched |
-| **A bfloat16 infinity or NaN among the weights** | read as an ordinary number with that exponent | returns `EXACT_DOT_ERR_NONFINITE` |
+| **A bfloat16 infinity or NaN among the weights** | read as an ordinary number with that exponent | returns `EXACT_DOT_ERR_NONFINITE` and preserves the previous result, including its sign |
+| **Zero columns with valid arrays** | sum is zero | returns `EXACT_DOT_OK` and writes zero. Even an infinity in the backing array is outside the row. |
 | **A float32 infinity or NaN among the inputs** | `exact_f40_from_f32_bits()` reads it as an ordinary number | the same; test the bits first with `exact_f32_bits_is_finite()` |
 | **Scratch memory** | the caller supplies 1,667,072 bytes; the header allocates nothing | the same. Keep it static or on the heap, one per thread. |
 
 ### One row this header used to get wrong
 
-The sum is consumed in stages, each taking every input bit within 40 binary places of the largest exponent still outstanding. An integer test ends the loop as soon as nothing left can change the rounded result, which for ordinary rows is after one or two stages.
+The three products $1,\;\pm 2^{-126},\;-1$ sum exactly to their middle term.
+With weights $(1,\pm 2^{-126},-2^{40})$ and inputs $(1,1,2^{-40})$, the
+staged calculation used to return a successful zero. The small product had
+survived only as a sign when the two units cancelled. The example checks
+both signs and all six column orders for every exponent from −133 to −121.
 
-Until `2026-12-01` the loop also stopped after eight stages whether or not it had finished. A row whose inputs sit in nine separated exponent clusters, with an exact rounding tie at the top, was then rounded **the wrong way, with nothing reporting it**: `1 + 2^-40`, six cancelling pairs, and a final `+2^-400` came back as `1` where the exact sum rounds to `1 + 2^-39`. The last line of the run is that row. The limit is now 1640 stages, which is more than a 16-bit exponent field can require, so the loop always finishes; the checked call would return `EXACT_DOT_ERR_NOT_CLOSED` if it ever did not.
+The row's product exponents and length bound the number of bits needed by
+either sign. If that bound exceeds the 124-bit accumulator, the routine
+reuses the column-table storage to sum the original products in integer
+limbs. It subtracts the sign totals before rounding. Wide rows and inputs
+below the staged alignment range go directly to this calculation. Their
+stage count is zero because they use no 40-place input splits.
+
+Only nonzero products count toward this width. The example pads a two-column
+sum, `1 + 2^-68`, to 1536 columns with zero products. Both rows round to
+one in two stages. A zero product still occupies a column for the row-length
+limit, and the checked call still rejects a nonfinite weight paired with zero.
+
+On the compact path, each stage takes every input bit within 40 binary places of the largest exponent still outstanding. An integer bound can certify the final rounding before the last stage. It is conservative. In the padded example, even a change of either sign by `2^-68` would round back to one, yet the computation takes a second stage. The three-term cancellation example takes two stages and the 576-column example takes one.
+
+Until `2026-12-01`, the staged loop stopped after eight stages. The nine-cluster example starts at the rounding midpoint `1 + 2^-40`. Six pairs cancel, and the final `+2^-400` puts the exact sum just above the midpoint. The old loop missed that term and returned `1` with a success status. The current wide path retains the term and rounds up to `1 + 2^-39`. The printed significand is `0x8000000001` and the stage count is zero. The separate compact path has a 1640-stage limit and the checked entry point reports `EXACT_DOT_ERR_NOT_CLOSED` if that path exhausts its stages.
 
 Inputs made from `float` values cannot reach nine such clusters by exponent range alone, but nothing in the type stops a caller building them, and the example does.
 

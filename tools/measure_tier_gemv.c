@@ -15,7 +15,8 @@
 #include "../src/tensor_file.h"
 
 int main(int argc, char **argv) {
-    if (argc < 3) {
+    size_t min_tiers = 3u;
+    if (argc < 3 || argc > 4 || (argc == 4 && !kernel_count_arg(argv[3], &min_tiers))) {
         fprintf(stderr, "usage: %s model.safetensors hidden.f32 [min_tiers]\n", argv[0]);
         return 2;
     }
@@ -25,7 +26,6 @@ int main(int argc, char **argv) {
         fprintf(stderr, "no bfloat16 lm_head.weight or model.embed_tokens.weight in %s\n", argv[1]);
         return 1;
     }
-    size_t min_tiers = (argc >= 4) ? (size_t)strtoul(argv[3], NULL, 10) : 3u;
     size_t Q = 0;
     uint32_t *X = kernel_load_inputs(argv[2],D,&Q);
     if (!X) { free(W); fprintf(stderr,"expected complete, nonempty binary32 rows\n"); return 1; }

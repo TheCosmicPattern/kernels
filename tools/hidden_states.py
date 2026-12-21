@@ -8,9 +8,11 @@ Needs numpy (the only file in this repository that does). MODEL_DIR holds a
 bfloat16 weights, such as SmolLM2-135M-Instruct. The input is a fixed sequence
 of token ids, so no tokenizer is needed: ids 1000, 1001, ... (N_TOKENS of them,
 256 by default). The model is run with full causal attention, and the hidden
-state after the final RMSNorm at every position is written as float32,
-row after row: these are the vectors the output-vocabulary projection
-multiplies, and what tools/measure_argmax.c reads.
+state after the final RMSNorm is written one token per row, in token order.
+Each row contains hidden_size little-endian binary32 values without a header.
+These are the vectors read by tools/measure_argmax.c for vocabulary projection.
+This tool uses split-half rotary embeddings with a top-level rope_theta and
+supports ordinary positions or a constant linear rope_scaling factor.
 """
 import json
 import math
@@ -50,7 +52,7 @@ def load(path):
 
 
 def main(argv):
-    if len(argv) < 2:
+    if len(argv) not in (2, 3):
         print(__doc__)
         return 2
     mdir, out_path = argv[0], argv[1]
@@ -62,9 +64,25 @@ def main(argv):
     L, d, H, KV = cfg["num_hidden_layers"], cfg["hidden_size"], cfg["num_attention_heads"], cfg["num_key_value_heads"]
     if min(d, H, KV) <= 0 or L < 0:
         raise ValueError("expected positive model dimensions and a nonnegative layer count")
-    hd, eps, theta = d // H, cfg["rms_norm_eps"], cfg["rope_theta"]
+    hd, eps = d // H, cfg["rms_norm_eps"]
     if d % H or H % KV or hd % 2:
         raise ValueError("expected complete attention heads and even rotary width")
+    if cfg.get("rope_interleaved") or cfg.get("rope_parameters") is not None:
+        raise ValueError("expected split-half rotary embeddings configured with rope_theta and rope_scaling")
+    theta = cfg["rope_theta"]
+    rotary_scale = 1
+    scaling = cfg.get("rope_scaling")
+    if scaling is not None:
+        if not isinstance(scaling, dict):
+            raise ValueError("expected a rotary scaling configuration")
+        mode = scaling.get("rope_type", scaling.get("type"))
+        if mode == "linear":
+            rotary_scale = scaling.get("factor")
+            if (type(rotary_scale) not in (int, float) or not math.isfinite(rotary_scale)
+                    or rotary_scale <= 0):
+                raise ValueError("linear rotary scaling requires a positive finite factor")
+        elif mode != "default":
+            raise ValueError(f"unsupported rotary scaling mode: {mode!r}")
     w = load(os.path.join(mdir, "model.safetensors"))
 
     def rms(x, g):
@@ -81,7 +99,7 @@ def main(argv):
     ids = np.arange(1000, 1000 + T)
     if 1000 + T > len(w["model.embed_tokens.weight"]):
         raise ValueError("requested token IDs exceed the embedding vocabulary")
-    pos = np.arange(T, dtype=np.float32)
+    pos = np.arange(T, dtype=np.float32) / np.float32(rotary_scale)
     x = w["model.embed_tokens.weight"][ids]
     mask = np.tril(np.ones((T, T), dtype=bool))
     for l in range(L):

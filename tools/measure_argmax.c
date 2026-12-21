@@ -24,13 +24,26 @@
 #include "../src/tensor_file.h"
 
 int main(int argc, char **argv) {
-    if (argc < 3) { fprintf(stderr, "usage: %s model.safetensors hidden.f32 [k1 k2] [--no-full]\n", argv[0]); return 2; }
     int full_check = !(argc > 3 && strcmp(argv[argc - 1], "--no-full") == 0);
+    int positional = argc - (full_check ? 0 : 1);
+    size_t k1 = 0, k2 = 0;
+    if ((positional != 3 && positional != 5) ||
+        (positional == 5 && (!kernel_count_arg(argv[3], &k1) || !kernel_count_arg(argv[4], &k2)))) {
+        fprintf(stderr, "usage: %s model.safetensors hidden.f32 [k1 k2] [--no-full]\n", argv[0]);
+        return 2;
+    }
     size_t V = 0, D = 0;
     uint16_t *W = kernel_load_matrix(argv[1], &V, &D);
     if (!W) { fprintf(stderr, "no bfloat16 lm_head.weight or model.embed_tokens.weight in %s\n", argv[1]); return 1; }
-    size_t k1 = (D * 44 + 50) / 100, k2 = (D * 67 + 50) / 100;
-    if (argc >= 5 && argv[3][0] != '-') { k1 = (size_t)strtoul(argv[3], NULL, 10); k2 = (size_t)strtoul(argv[4], NULL, 10); }
+    if (positional == 3) {
+        k1 = (D / 100) * 44 + ((D % 100) * 44 + 50) / 100;
+        k2 = (D / 100) * 67 + ((D % 100) * 67 + 50) / 100;
+    }
+    if (!k1 || k1 >= k2 || k2 >= D) {
+        fprintf(stderr, "screening requires 1 <= k1 < k2 < matrix width (%zu)\n", D);
+        free(W);
+        return 2;
+    }
 
     size_t Q = 0;
     uint32_t *raw = kernel_load_inputs(argv[2],D,&Q);
@@ -75,9 +88,12 @@ int main(int argc, char **argv) {
     printf("matrix %zu x %zu, %zu inputs, k1 = %zu, k2 = %zu\n", V, D, Q, k1, k2);
     printf("rows kept: %.1f after stage 1, %.2f after stage 2, %.3f after stage 3 on average (at most %llu), sole survivors need no extra dot\n",
            (double)s1 / (double)Q, (double)s2s / (double)Q, (double)s2 / (double)Q, s2max);
-    printf("products of a weight and an input, screen and exact settlement together: %.2f%% of the full product (%.2f%% skipped)\n",
-           100.0 * (double)used / (double)full, 100.0 - 100.0 * (double)used / (double)full);
+    double percent = 100.0 * (double)used / (double)full;
+    printf("products of a weight and an input, screen and exact settlement together: %.2f%% of the full product ", percent);
+    if (used > full) printf("(%.2f%% extra)\n", percent - 100.0);
+    else printf("(%.2f%% skipped)\n", 100.0 - percent);
     if (full_check) printf("answers equal to the exact argmax over all %zu rows: %zu of %zu\n", V, agree, checked);
+    else puts("all-row verification skipped (--no-full)");
     free(W); free(X); free(mean); free(cn2); free(wn); free(xd);
     free(p); free(rem); free(ord); free(cand); free(bits);
     return (full_check && agree != checked) ? 1 : 0;

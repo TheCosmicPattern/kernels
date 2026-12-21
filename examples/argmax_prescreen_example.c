@@ -1,7 +1,8 @@
 /*
  * argmax_prescreen_example.c -- the smallest program that uses
  * argmax_prescreen.h, with tier_gemv.h to compare unrounded scores, and the
- * run behind every line of docs/argmax_prescreen.md.
+ * synthetic checks in docs/argmax_prescreen.md. The model measurements use
+ * tools/measure_argmax.c.
  *
  *   cc -std=c99 -O2 -Wall -Wextra -Werror -Iinclude -o argmax_prescreen_example \
  *      examples/argmax_prescreen_example.c && ./argmax_prescreen_example
@@ -135,6 +136,7 @@ static int check_omissions(void) {
     };
     unsigned cases = 0, equal_cases = 0, seen[4][4][16][16] = {0};
     unsigned full[4][4][16][16] = {0}, ambiguous[4][4] = {0};
+    unsigned shared_winners[16] = {0};
     for (int i = -2; i <= 2; ++i) for (int j = -2; j <= 2; ++j) {
         unsigned result[16] = {0};
         int small = i >= -1 && i <= 1 && j >= -1 && j <= 1;
@@ -160,6 +162,7 @@ static int check_omissions(void) {
             }
         }
         unsigned omit[4] = {result[14], result[13], result[11], result[7]};
+        if (small) shared_winners[result[15]] = 1;
         if (j == -2 && (i == -1 || i == 1) &&
             (omit[0] != 2 || omit[1] != 1 || result[15] != (i > 0 ? 2u : 1u))) return 0;
         for (unsigned a = 0; a < 4; ++a) for (unsigned b = a+1; b < 4; ++b) {
@@ -176,6 +179,25 @@ static int check_omissions(void) {
     }
     for (unsigned a = 0; a < 4; ++a) for (unsigned b = a+1; b < 4; ++b)
         if (ambiguous[a][b] != ((a ^ b) != 3u)) return 0;
+    /* Release the shared equation D = B+C, retaining the same four ranges. */
+    unsigned independent_winners[16] = {0};
+    for (int b = -1; b <= 1; ++b) for (int c = -1; c <= 1; ++c)
+        for (int d = -2; d <= 2; ++d) {
+            int score[4] = {0, b, c, d}, best = 0;
+            unsigned mask = 0;
+            for (unsigned r = 1; r < 4; ++r)
+                if (score[r] > best) best = score[r];
+            for (unsigned r = 0; r < 4; ++r)
+                if (score[r] == best) mask |= 1u << r;
+            independent_winners[mask] = 1;
+        }
+    for (unsigned mask = 1; mask < 16; ++mask) {
+        /* The diagonals are AD (1001) and BC (0110). A shared-input
+         * maximum containing either diagonal must contain every corner. */
+        int diagonal = (mask & 9u) == 9u || (mask & 6u) == 6u;
+        if (!independent_winners[mask] || shared_winners[mask] != (unsigned)(!diagonal || mask == 15))
+            return 0;
+    }
     return cases == 9600 && equal_cases == 3456;
 }
 
@@ -195,37 +217,48 @@ int main(void) {
 
     /* ---- the prescreen against the exact argmax over every row --------------- */
     make_matrix(0.05, 0.02);
-    all &= line(apre_prepare(&T, W, V, D, mean, cn2, wn) == APRE_OK, "a 4096 x 256 matrix prepared");
+    if (!line(apre_prepare(&T, W, V, D, mean, cn2, wn) == APRE_OK, "a 4096 x 256 matrix prepared"))
+        return 1;
     int agree = 0; size_t s1_sum = 0, s2_sum = 0, s3_sum = 0, s3_max = 0; uint64_t macs = 0, full = 0;
     for (int q = 0; q < QUERIES; ++q) {
         for (int j = 0; j < D; ++j) { double g = unit(); x[j] = (float)(g * g * g * 4.0); X[j] = f32_bits(x[j]); }
         size_t n = 0; apre_stats_t st;
-        if (apre_screen(&T, x, K1, K2, xd, ord, p, rem, cand, &n, &st) != APRE_OK) { all = 0; break; }
+        if (apre_screen(&T, x, K1, K2, xd, ord, p, rem, cand, &n, &st) != APRE_OK ||
+            n == 0 || st.stage3_survivors != n || st.stage2_survivors < n ||
+            st.stage1_survivors < st.stage2_survivors || st.macs_full != (uint64_t)V*D ||
+            st.macs_screen == 0) {
+            fprintf(stderr, "incomplete screening result for input %d\n", q);
+            return 1;
+        }
         size_t pick = exact_argmax(cand, n), truth = exact_argmax(NULL, V);
         agree += (pick == truth);
         s1_sum += st.stage1_survivors; s2_sum += st.stage2_survivors; s3_sum += n; if (n > s3_max) s3_max = n;
         macs += st.macs_screen + (n == 1 ? 0 : (uint64_t)n * D); full += st.macs_full;
     }
     printf("%d inputs: the rows kept and settled exactly give the exact argmax over all %d rows %d times\n", QUERIES, V, agree);
-    printf("  rows kept on average: %zu after stage 1, %zu after stage 2, %zu after stage 3 (at most %zu), sole survivors need no extra dot; products of a weight and an input: %.2f%% of the full product\n",
-           s1_sum / QUERIES, s2_sum / QUERIES, s3_sum / QUERIES, s3_max, 100.0 * (double)macs / (double)full);
+    printf("  rows kept on average: %.1f after stage 1, %.2f after stage 2, %.3f after stage 3 (at most %zu), sole survivors need no extra dot; products of a weight and an input: %.2f%% of the full product\n",
+           (double)s1_sum / QUERIES, (double)s2_sum / QUERIES, (double)s3_sum / QUERIES,
+           s3_max, 100.0 * (double)macs / (double)full);
     all &= line(agree == QUERIES, "the exact argmax is among the rows kept, every time, and settling them finds it");
     all &= line(macs * 2 < full, "and finding it took under half the products of the full matrix-vector product");
 
     /* ---- exact ties ---------------------------------------------------------- */
     for (int j = 0; j < D; ++j) { double g = unit(); x[j] = (float)(g * g * g * 4.0); X[j] = f32_bits(x[j]); }
     size_t truth = exact_argmax(NULL, V);
-    memcpy(W + 17 * D, W + truth * D, D * sizeof W[0]);              /* a second copy of the winning row */
-    memcpy(W + (V - 1) * D, W + truth * D, D * sizeof W[0]);         /* and a third */
-    apre_prepare(&T, W, V, D, mean, cn2, wn);
-    size_t n = 0; apre_screen(&T, x, K1, K2, xd, ord, p, rem, cand, &n, NULL);
+    size_t copy_a = truth == 17 ? 18 : 17;
+    size_t copy_b = truth == V-1 ? V-2 : V-1;
+    memcpy(W + copy_a * D, W + truth * D, D * sizeof W[0]);
+    memcpy(W + copy_b * D, W + truth * D, D * sizeof W[0]);
+    if (apre_prepare(&T, W, V, D, mean, cn2, wn) != APRE_OK) return 1;
+    size_t n = 0;
+    if (apre_screen(&T, x, K1, K2, xd, ord, p, rem, cand, &n, NULL) != APRE_OK) return 1;
     int has[3] = { 0, 0, 0 };
-    for (size_t t = 0; t < n; ++t) { has[0] |= cand[t] == truth; has[1] |= cand[t] == 17; has[2] |= cand[t] == V - 1; }
+    for (size_t t = 0; t < n; ++t) { has[0] |= cand[t] == truth; has[1] |= cand[t] == copy_a; has[2] |= cand[t] == copy_b; }
     all &= line(has[0] && has[1] && has[2], "three rows with exactly the same score are all kept; the caller chooses among equals");
 
     /* ---- zeros in the input, and a refusal ------------------------------------ */
     for (int j = 0; j < D; ++j) { x[j] = (j % 3 == 0) ? 0.0f : (float)unit(); X[j] = f32_bits(x[j]); }
-    apre_screen(&T, x, K1, K2, xd, ord, p, rem, cand, &n, NULL);
+    if (apre_screen(&T, x, K1, K2, xd, ord, p, rem, cand, &n, NULL) != APRE_OK) return 1;
     all &= line(exact_argmax(cand, n) == exact_argmax(NULL, V), "an input that is zero in a third of its places: still the exact argmax");
     uint32_t inf = 0x7F800000u; memcpy(&x[5], &inf, 4);
     all &= line(apre_screen(&T, x, K1, K2, xd, ord, p, rem, cand, &n, NULL) == APRE_ERR_NONFINITE,
@@ -243,12 +276,12 @@ int main(void) {
         for (int v = 0; v < V; ++v)
             for (int j = 0; j < D; ++j) W[v * D + j] = to_bf16((float)(shared[j] + (j < K1 ? 0.01 * unit() : 0.0)));
     }
-    apre_prepare(&T, W, V, D, mean, cn2, wn);
+    if (apre_prepare(&T, W, V, D, mean, cn2, wn) != APRE_OK) return 1;
     int float_dropped = 0, ours_kept = 0;
     for (int q = 0; q < 40; ++q) {
         for (int j = 0; j < D; ++j) { x[j] = (float)((j < K1 ? 2.0 : 1.0) + 0.001 * unit()); X[j] = f32_bits(x[j]); }
         truth = exact_argmax(NULL, V);
-        apre_screen(&T, x, K1, K2, xd, ord, p, rem, cand, &n, NULL);
+        if (apre_screen(&T, x, K1, K2, xd, ord, p, rem, cand, &n, NULL) != APRE_OK) return 1;
         for (size_t t = 0; t < n; ++t) if (cand[t] == truth) { ours_kept++; break; }
         /* the float32 rule, on the same columns in the same order (ord, from the
          * screen above): stage 1 sums, the leading row's full float32 score, and

@@ -1,5 +1,5 @@
 /*
- * bf16_wind13_example.c -- the smallest program that uses bf16_wind13.h.
+ * bf16_wind13_example.c -- exercise row storage, direct access and accumulation.
  *
  *   cc -std=c99 -O2 -Wall -Wextra -Werror -Iinclude -o bf16_wind13_example \
  *      examples/bf16_wind13_example.c && ./bf16_wind13_example
@@ -38,11 +38,84 @@ static uint16_t weight(void) {
     return (uint16_t)((sign << 15) | (expo << 7) | mant);
 }
 
+/* For one fixed base, the descriptor runs from 0 to 8191. Check each
+ * wire bit directly so a matching error in pack and unpack cannot pass. */
+static int check_wire_format(void) {
+    enum { COUNT = 1u << 13 };
+    static uint16_t words[COUNT], decoded[COUNT];
+    static uint8_t frame[1 + COUNT * 13 / 8];
+
+    for (unsigned base = 0; base < 256; base += 32) {
+        for (unsigned d = 0; d < COUNT; ++d) {
+            unsigned sign = d >> 12, exponent = base + ((d >> 7) & 31u);
+            words[d] = (uint16_t)((sign << 15) | (exponent << 7) | (d & 127u));
+        }
+        size_t written = 0;
+        if (bf16_wind13_pack_row(words, COUNT, frame, sizeof frame, &written) != BF16_WIND13_OK ||
+            written != sizeof frame || frame[0] != base) return 0;
+
+        for (unsigned d = 0; d < COUNT; ++d) {
+            for (unsigned bit = 0; bit < 13; ++bit) {
+                size_t offset = (size_t)d * 13 + bit;
+                unsigned actual = (frame[1 + offset / 8] >> (offset % 8)) & 1u;
+                if (actual != ((d >> bit) & 1u)) return 0;
+            }
+        }
+        if (bf16_wind13_unpack_row(frame, written, COUNT, decoded) != BF16_WIND13_OK ||
+            memcmp(words, decoded, sizeof words) != 0) return 0;
+    }
+    return 1;
+}
+
+/* All three one-word rows have relative exponent zero. Keep each base byte
+ * to express their signed contributions in the same units (1/128 here). */
+static int check_row_bases(void) {
+    const uint16_t words[] = {0x3f80, 0xbf80, 0xc000}; /* +1, -1, -2 */
+    uint64_t lut[128], planes[3][128] = {{0}};
+    int units[3];
+    const uint8_t positive = 0;
+    for (unsigned m = 0; m < 128; ++m) lut[m] = 128u + m;
+    for (unsigned r = 0; r < 3; ++r) {
+        uint8_t frame[3];
+        if (bf16_wind13_pack_row(&words[r], 1, frame, sizeof frame, NULL) != BF16_WIND13_OK ||
+            bf16_wind13_accum_csa64(frame, sizeof frame, 1, lut, &positive, planes[r]) != BF16_WIND13_OK)
+            return 0;
+        if (frame[0] != (r == 2 ? 128u : 127u)) return 0;
+        uint64_t plus = planes[r][0] + planes[r][1];
+        uint64_t minus = planes[r][64] + planes[r][65];
+        if (plus > 128 || minus > 128) return 0;
+        units[r] = ((int)plus - (int)minus) * (1 << (frame[0] - 127));
+    }
+    return memcmp(planes[1], planes[2], sizeof planes[1]) == 0 &&
+           units[0] == 128 && units[0] + units[1] == 0 && units[0] + units[2] == -128;
+}
+
 int main(void) {
     static uint16_t rows[ROWS][K], back[K];
     static uint8_t packed[ROWS * (1 + (13 * K + 7) / 8)];
     const size_t stride = bf16_wind13_row_bytes(K);
     int ok = 1;
+    if (!check_wire_format()) {
+        fputs("BF16 descriptor wire layout or reconstruction mismatch.\n", stderr);
+        return 1;
+    }
+    puts("All 65,536 BF16 bit patterns match the wire layout and decode exactly.");
+    if (!check_row_bases()) {
+        fputs("Cross-row exponent alignment failed.\n", stderr);
+        return 1;
+    }
+    puts("Identical negative bucket arrays: the base bytes distinguish 1 - 1 from 1 - 2.");
+    /* An empty row, an absent nonempty row, and an observed signed zero all
+       have zero-valued range fields. Only the absent nonempty row has no measurement. */
+    {
+        const uint16_t signed_zero = 0x8000u;
+        if (!bf16_wind13_measure_row(NULL, 0).applicable ||
+            bf16_wind13_measure_row(NULL, 1).applicable ||
+            !bf16_wind13_measure_row(&signed_zero, 1).applicable) {
+            fputs("Row measurement confused missing input, an empty row or signed zero.\n", stderr);
+            return 1;
+        }
+    }
     /* Offset 31 and zero mantissa already encode powers of two of either
        sign. Three descriptors need five bytes plus the base. */
     {
@@ -104,7 +177,7 @@ int main(void) {
     static uint16_t odd[K], odd_back[K];
     int odd_ok = 1;
     for (int pass = 0; pass < 2; ++pass) {
-        uint16_t expo = pass ? 0x0000u : 0x7F80u;     /* exponent field 0, then 255 */
+        uint16_t expo = pass ? 0x0000u : 0x7F80u;     /* exponent field 255, then 0 */
         for (int j = 0; j < K; ++j) odd[j] = (uint16_t)(expo | (j & 0x7F) | ((j & 1) << 15));
         odd_ok = odd_ok && bf16_wind13_pack_row(odd, K, out, sizeof out, NULL) == BF16_WIND13_OK
               && bf16_wind13_unpack_row(out, sizeof out, K, odd_back) == BF16_WIND13_OK
@@ -113,6 +186,22 @@ int main(void) {
     printf("a row of infinities and NaNs, and a row of zeros and subnormals: %s\n",
            odd_ok ? "each read back bit for bit" : "MISMATCH");
     if (!odd_ok) ok = 0;
+
+    /* Same signed zeros and mantissas, one step across the five-bit limit. */
+    uint16_t boundary[] = {0x0000u, 0x8000u, 31u << 7};
+    uint8_t frame[6], saved_frame[6];
+    uint16_t decoded[3];
+    int fits = bf16_wind13_pack_row(boundary, 3, frame, sizeof frame, NULL) == BF16_WIND13_OK
+            && bf16_wind13_unpack_row(frame, sizeof frame, 3, decoded) == BF16_WIND13_OK
+            && memcmp(decoded, boundary, sizeof boundary) == 0;
+    memset(frame, 0xA5, sizeof frame);
+    memcpy(saved_frame, frame, sizeof frame);
+    boundary[2] = 32u << 7;
+    int refused = bf16_wind13_pack_row(boundary, 3, frame, sizeof frame, NULL) == BF16_WIND13_ERR_SPAN_OVERFLOW
+               && memcmp(frame, saved_frame, sizeof frame) == 0;
+    printf("signed zeros beside a normal: %s\n", fits && refused
+           ? "exponent 31 round-trips, exponent 32 is refused before writing" : "MISMATCH");
+    if (!fits || !refused) ok = 0;
 
     /* The 1 KiB accumulator: a packed row added into 32 relative exponents x 2
      * sign faces of carry-save pairs, without unpacking. Each bucket's two words
@@ -126,7 +215,7 @@ int main(void) {
     static uint8_t apacked[1 + (13 * K + 7) / 8];
     static uint64_t q[K];
     for (int j = 0; j < K; ++j) {
-        q[j] = 1u + (next() & 0xFFFFFu);                 /* below 2^20: no bucket can wrap */
+        q[j] = 1u + (next() & 0xFFFFFu);                 /* at most 2^20: no bucket can wrap */
         uint64_t cur = q[j] << 7;
         for (int m = 0; m < 128; ++m) { lut[(size_t)j * 128 + (size_t)m] = cur; cur += q[j]; }
         act[j] = (uint8_t)(next() & 1u);
@@ -145,7 +234,10 @@ int main(void) {
         }
         if (bf16_wind13_pack_row(arow, K, apacked, sizeof apacked, NULL) != BF16_WIND13_OK) continue;
         uint64_t bk[128] = {0}, want[64] = {0}, naive[64] = {0};
-        bf16_wind13_accum_csa64(apacked, sizeof apacked, K, lut, act, bk);
+        if (bf16_wind13_accum_csa64(apacked, sizeof apacked, K, lut, act, bk) != BF16_WIND13_OK) {
+            fprintf(stderr, "Accumulator refused packed row %d.\n", r);
+            return 1;
+        }
         unsigned lo = apacked[0];
         for (int j = 0; j < K; ++j) {
             unsigned e = (arow[j] >> 7) & 0xFFu, m = arow[j] & 0x7Fu;

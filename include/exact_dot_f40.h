@@ -10,10 +10,10 @@
  *     - 0.0 summation-order drift across all K! column permutations
  *     - Recovers catastrophic cancellation (e.g., x = (1, 1, 2^-41), w = (1, -1, 1)
  *       yields exact 2^-41 instead of 0.0)
- *     - Certified integer early-exit guard skips Stage 2+ whenever no unconsumed
- *       residual can cross any half-ULP round-half-even boundary
- *     - Tracks signed infinitesimal tail trit (0=exact, 1=+eps, 2=-eps) so ties
- *       such as 1 + 2^-41 +/- 2^-45 round bit-exact to 0 ULP
+ *     - An integer guard can finish a staged sum early when its residual
+ *       bound certifies the rounded result
+ *     - For rows wider than the compact accumulator, retains all significant
+ *       product bits through cancellation and the final nearest-even round
  *
  * Exact F40 Representation (stored purely in uint64_t[2]):
  *   m   = f[0] : 40-bit normalized significand in [2^39, 2^40 - 1], or 0 for zero
@@ -254,7 +254,7 @@ static inline void exact_row_scan_and_accum(
 ) {
     for (size_t j = 0u; j < K; ++j) {
         uint32_t w = (uint32_t)W[j];
-        if ((w & 0x7FFFu) == 0u) continue; /* exact +/-0.0 BF16 */
+        if (!(w & 0x7FFFu) || !q_aligned[j]) continue;
         uint32_t mant7 = w & 0x7Fu;
         uint32_t exp8 = (w >> 7) & 0xFFu;
         uint64_t term = col_lut[(j << 7) | (size_t)mant7];
@@ -399,9 +399,8 @@ static inline void exact_xacc_add(exact_xacc_t *A, uint64_t t_lo, uint64_t t_hi,
     exact_xacc_leftjust(A);
 }
 
-/* Certified zero-float rounding guard: returns 1 iff no remaining residual of max exponent
- * E_next with nz_r nonzero entries (against BF16 weights with max_w_exp) can flip any bit
- * of the final round-half-even F40 result. */
+/* Sufficient test for the remaining products to preserve the rounded sum.
+ * A zero return continues the calculation, including near an exact power of two. */
 static inline int exact_xacc_certified_closed(
     const exact_xacc_t *A,
     uint64_t E_next,
@@ -477,6 +476,64 @@ static inline exact_f40_t exact_xacc_to_f40(const exact_xacc_t *A) {
     return out;
 }
 
+/* Add a word and propagate its carry. The product and row-length bounds
+ * used by exact_wide_dot leave room for every carry in either sign face. */
+static inline void exact_add_limb(uint64_t *face, size_t i, uint64_t word) {
+    while (word) {
+        uint64_t sum = face[i] + word;
+        word = (sum < word);
+        face[i++] = sum;
+    }
+}
+
+/* Replay the original products at their common lowest unit. A product has
+ * at most 48 bits (40 input, 8 weight). Each face sums at most K products.
+ * Even the entire 16-bit F40 exponent range needs fewer than 1,030 limbs
+ * per face; the caller's existing column table has 196,608 words. */
+static inline exact_f40_t exact_wide_dot(const uint16_t *W, const exact_f40_t *X,
+                                         size_t K, uint64_t low, uint64_t span_bits,
+                                         uint64_t *words) {
+    size_t n = (size_t)((span_bits + 63u) >> 6);
+    uint64_t *pos = words, *neg = words + n;
+    for (size_t i = 0; i < n; ++i) pos[i] = neg[i] = 0u;
+    for (size_t j = 0; j < K; ++j) {
+        if (!X[j].m || !(W[j] & 0x7fffu)) continue;
+        uint64_t we = (W[j] >> 7) & 255u;
+        unsigned mant = (W[j] & 127u) | (we ? 128u : 0u);
+        uint64_t product = 0u, term = X[j].m;
+        for (; mant; mant >>= 1, term <<= 1)
+            if (mant & 1u) product += term;
+        uint64_t bit = (X[j].xw & EXACT_F40_EXP_MASK) + (we ? we : 1u) - low;
+        uint64_t *face = ((W[j] >> 15) ^ (X[j].xw >> 63)) ? neg : pos;
+        unsigned shift = (unsigned)(bit & 63u);
+        size_t i = (size_t)(bit >> 6);
+        exact_add_limb(face, i, product << shift);
+        if (shift) exact_add_limb(face, i + 1u, product >> (64u - shift));
+    }
+    while (n && pos[n - 1] == neg[n - 1]) --n;
+    if (!n) {
+        exact_f40_t zero = {0u, 0u};
+        return zero;
+    }
+    uint64_t sign = pos[n - 1] < neg[n - 1];
+    uint64_t *larger = sign ? neg : pos, *smaller = sign ? pos : neg;
+    uint64_t borrow = 0u;
+    for (size_t i = 0; i < n; ++i) {
+        uint64_t a = larger[i], b = smaller[i];
+        larger[i] = a - b - borrow;
+        borrow = a < b || (a == b && borrow);
+    }
+    while (n > 1 && !larger[n - 1]) --n;
+    size_t skip = n > 2 ? n - 2 : 0;
+    uint64_t sticky = 0u;
+    for (size_t i = 0; i < skip; ++i) sticky |= larger[i];
+    /* low - 173 is the product unit in the biased exponent frame.
+     * The two top limbs retain at least 65 bits whenever any were skipped. */
+    exact_xacc_t result = {larger[skip], n > 1 ? larger[n - 1] : 0u,
+                           low - 173u + ((uint64_t)skip << 6), sign, sticky != 0u, 1u};
+    return exact_xacc_to_f40(&result);
+}
+
 /* Complete zero-float, zero-multiply, permutation-invariant exact dot product W . X.
  * Writes number of stages actually executed into *out_stages (if non-NULL). */
 static inline exact_f40_t exact_dot_bf16_f40(
@@ -490,26 +547,39 @@ static inline exact_f40_t exact_dot_bf16_f40(
      * Use exact_dot_bf16_f40_checked() below, which refuses it instead. */
     if (K > EXACT_DOT_MAX_K) K = EXACT_DOT_MAX_K;
     uint64_t max_e = 0u, max_w_exp = 0u, min_w_exp = 255u;
-    size_t nz = 0u, nz_w = 0u;
+    size_t nz = 0u;
+    uint64_t low = UINT64_MAX, high = 0u;
 
     for (size_t j = 0u; j < K; ++j) {
-        if ((W[j] & 0x7FFFu) != 0u) {
-            uint64_t we = (uint64_t)((W[j] >> 7) & 0xFFu);
-            if (we > max_w_exp) max_w_exp = we;
-            if (we < min_w_exp) min_w_exp = we;
-            nz_w++;
+        if (!(W[j] & 0x7FFFu) || !X[j].m) {
+            S->r_buf0[j].m = 0u;
+            S->r_buf0[j].xw = 0u;
+            continue;
         }
         S->r_buf0[j] = X[j];
-        if (X[j].m != 0u) {
-            uint64_t ex = X[j].xw & EXACT_F40_EXP_MASK;
-            if (ex > max_e) max_e = ex;
-            nz++;
-        }
+        uint64_t we = (W[j] >> 7) & 0xFFu;
+        uint64_t ex = X[j].xw & EXACT_F40_EXP_MASK;
+        uint64_t unit = ex + (we ? we : 1u);
+        if (we > max_w_exp) max_w_exp = we;
+        if (we < min_w_exp) min_w_exp = we;
+        if (unit < low) low = unit;
+        if (unit > high) high = unit;
+        if (ex > max_e) max_e = ex;
+        nz++;
     }
-    if (nz == 0u || nz_w == 0u) {
+    if (low == UINT64_MAX) {
         if (out_stages) *out_stages = 0u;
         exact_f40_t z = { 0u, 0u };
         return z;
+    }
+    /* Only nonzero products can contribute a carry to either sign total. */
+    uint64_t span_bits = high - low + 48u + exact_pos64((uint64_t)(nz - 1u));
+    /* The compact path needs room for every product bit through cancellation.
+     * At the low end also allow for the product unit, left justification
+     * and input normalization in the unsigned staged exponent frame. */
+    if (span_bits > 124u || low < 173u + 124u + 39u) {
+        if (out_stages) *out_stages = 0u;
+        return exact_wide_dot(W, X, K, low, span_bits, S->col_lut);
     }
     for (size_t e = (size_t)min_w_exp; e <= (size_t)max_w_exp; ++e) {
         S->bk[e << 1] = 0u;

@@ -21,6 +21,8 @@ With `m` the column mean of `W`, shared structure can make the final norm small.
 
 **Where it comes from.** The same cascade was measured in the author's research code, with float32 bounds and a fixed slack of `1e-5`. That slack is not a certificate: the last part of the run below builds scores near `2e3`, where float32 rounding is ten times the slack, and the research rule drops the winning row in 14 of 40 inputs. This header keeps it in all 40.
 
+The guarantee applies to the matrix supplied to the screen. For example, two rows initially score $1+1/128$ and $1$. After [in-place BF16 encoding](bf16_secded_inplace.md), their exact scores can be $1$ and $1+3/128$. A column multiplied by zero in the dot product supplied the second row's new low bits during encoding. The BF16 example runs both matrices through the unrounded comparison. Prepare the screen after the final encoding of its weights.
+
 ## What do the missing rows tell us?
 
 All four scores below round to 1 even in binary64. Which rows win if you can see only the winners of smaller selections? Keep **every tied label** in each report.
@@ -48,6 +50,21 @@ The example uses independent integer offsets for the expected ties, checks the a
 
 In a compatible scene, call a class unbeaten if no strict comparison enters it. Every full winner must belong to an unbeaten class. Conversely **every nonempty collection of unbeaten classes** can be the entire set of full winners: give its classes one common highest score and assign all remaining classes strictly lower scores compatible with the acyclic comparisons. The true full winning label set consists of the entire labels in the chosen classes. This gives the exact family, not just the union of possible winners. If there are $d$ unbeaten classes, there are $2^d-1$ distinct full winning sets. For example reports $\{A,B\}\mapsto\{A\}$ and $\{B,C,D\}\mapsto\{C,D\}$ allow exactly $\{A\}$, $\{C,D\}$ and $\{A,C,D\}$. The tied labels C and D cannot be separately chosen. Any additional score relations (such as the two-variable dot products above) restrict these possibilities further; impose them in the actual comparison equations rather than assume arbitrary scores. The selection reports do not create an intrinsic order in unrelated labels.
 
+## When only score intervals are available
+
+Suppose every row score may vary independently anywhere in its closed interval $[\ell_i,u_i]$. For any nonempty proposed full winning set $W$, precisely the following values of the common winning score are admitted:
+
+$$\left(\bigcap_{i\in W}[\ell_i,u_i]\right)\cap
+  \bigcap_{j\notin W}(\ell_j,\infty).$$
+
+Necessity is the actual equality among winners and strict inequality for all other rows. Conversely pick any admitted common value $t$, give every winning row that score and give each remaining row its lower endpoint. This realizes exactly $W$. For instance three intervals $[0,2],[1,3],[2,4]$ allow all three labels to tie at 2, but the first alone cannot win: it cannot strictly exceed the third row's lower endpoint. Individual upper and lower comparisons determine exclusion, while the full intersection distinguishes the admitted tied sets.
+
+The screen's dot-product intervals are generally **not** independent: all rows share the same remaining input. The above family is therefore an outer possibility family until the common-input relations are imposed. Even two rows with intervals $[0,1]$ can be forced to tie when their actual linear forms coincide. This is why an interval admitting a winner is not a witness of a realizable winning input. Compare the [common-answer criterion](https://github.com/TheCosmicPattern/axioms/blob/main/axioms/residual_closure.md#when-does-a-common-answer-exist-without-a-common-description).
+
+For the four rows in the worked example with $i,j$ in $\{-1,0,1\}$, the score offsets have ranges $[0,0],[-1,1],[-1,1],[-2,2]$. With independent scores, **all 15 nonempty winning sets occur**. If A wins, put its fellow winners at zero and the other scores below zero. If A loses, put the winners at one and the other scores at zero.
+
+With one shared input there are **nine** winning sets. The offsets satisfy $A+D=B+C$. If A and D both attain the maximum, their sum is twice that maximum. B and C must both attain it too. The same argument applies with the diagonals exchanged. This excludes exactly the two diagonal ties and all four three-way ties. The four single winners, four edge ties and the all-row tie are realized by the nine sign patterns above. The C example compares the actual winning labels for every subset with the alternatives admitted by independent scores.
+
 ## Try it
 
 ```bash
@@ -67,7 +84,7 @@ The example needs no model file. Its output includes
   ok      9600 selections and orders: every exact winner survives, including ties
   ok      a 4096 x 256 matrix prepared
 300 inputs: the rows kept and settled exactly give the exact argmax over all 4096 rows 300 times
-  rows kept on average: 140 after stage 1, 2 after stage 2, 1 after stage 3 (at most 1), sole survivors need no extra dot; products of a weight and an input: 45.00% of the full product
+  rows kept on average: 140.3 after stage 1, 2.13 after stage 2, 1.000 after stage 3 (at most 1), sole survivors need no extra dot; products of a weight and an input: 45.00% of the full product
   ok      the exact argmax is among the rows kept, every time, and settling them finds it
   ok      and finding it took under half the products of the full matrix-vector product
   ok      three rows with exactly the same score are all kept; the caller chooses among equals
@@ -81,6 +98,8 @@ PASS  every line above holds.
 
 ## On a real model
 
+The input vectors depend on how the model represents token positions. In the generator's split-half rotary convention, a linear scale of two makes adjacent positions half a step apart in the attention angles. SmolLM2 below uses ordinary positions. The file-tool test checks both conventions against independently calculated hidden states.
+
 `SmolLM2-135M-Instruct` shares its output matrix with its token embedding. [hidden_states.py](../tools/hidden_states.py) uses NumPy to produce the final hidden states for token IDs 1000 through 1255. The original December 2 check compared rounded scores. In the December 17 replay, every input had one survivor. An exhaustive scan of the unrounded scores checked all 256 answers. The product counts exclude that verification scan.
 
 ```sh
@@ -88,6 +107,8 @@ python3 tools/hidden_states.py "$MODEL_DIR" hidden.f32
 cc -std=c99 -O2 -Wall -Wextra -Werror -Iinclude -o measure_argmax tools/measure_argmax.c
 ./measure_argmax "$MODEL_DIR/model.safetensors" hidden.f32
 ```
+
+To choose the two screening widths, append both counts with `1 <= k1 < k2 < D`, where `D` is the matrix width. The final `--no-full` option skips the independent all-row comparison. The default performs it.
 
 ```text
 matrix 49152 x 576, 256 inputs, k1 = 253, k2 = 386
@@ -97,6 +118,8 @@ answers equal to the exact argmax over all 49152 rows: 256 of 256
 ```
 
 Other stage widths were tried on the same inputs (`k1, k2` = 120/300, 160/330, 200/300, 200/360, 230/400, 280/420, 320/450): each skipped between 41.2% and 46.9%, so the defaults stand. The research code reported `48.98%` to `51.26%` on hidden states from natural text; these inputs are a fixed run of token ids, chosen so that no tokenizer is needed, and the two figures are not of the same inputs.
+
+Screening can also cost products. With two identical rows of three ones and input `(1, 2, 3)`, both scores are exactly six. Both rows survive. The screen uses six products across the rows and another six for its two lower bounds. Exact settlement uses six more. The tool reports 18 products against the exhaustive six, or 200% extra. The independent verification scan is excluded from both counts, just as in the model measurement above.
 
 ## Use it
 
@@ -127,7 +150,7 @@ Each row is a line of the run above.
 | **Exact ties** | Rows with exactly the same score are all kept. | Choose among equals by your own rule (the example takes the lowest index). |
 | **Zeros in the input** | Handled like any value; the answer is still the exact argmax. | Nothing. |
 | **Infinities and NaN** | A float32 one in the input, or a bfloat16 one in the matrix, is refused with `APRE_ERR_NONFINITE`. | Screen non-finite values out first. |
-| **How much it saves** | Depends on the matrix and the inputs: 55% on the example's embedding-shaped matrix, 47% on `SmolLM2-135M-Instruct` with the inputs above. A matrix whose rows share no common part gains little. | Measure on your own model with `tools/measure_argmax.c`. |
+| **Product count** | The example skips 55% and the model measurement skips 47%. With identical rows, screening and settling the tie can cost more than an exhaustive scan. | Measure on your own matrix and inputs with `tools/measure_argmax.c`. |
 | **Memory** | Prepare with `d + 2V` doubles. Each screen needs `d + 2V` doubles, `d` column indices and `V` candidate indices. | Reuse this storage. The raw input bits above use another `d` words. |
 
 ## Licence

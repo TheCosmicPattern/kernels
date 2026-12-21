@@ -6,17 +6,18 @@
  *   In the trained rows measured, the exponents span at most 32 consecutive values
  *   (max_exp - min_exp <= 31): in SmolLM2-135M-Instruct, all 204,672 rows of its
  *   134,479,872 2D weights do, the widest spanning 28. That is a measurement, not a
- *   law: a row holding an exact zero beside ordinary weights does not fit (below).
+ *   law. With either signed zero present, the minimum field is 0: a maximum
+ *   exponent field of 31 fits, and 32 is the first one refused.
  *
  *   bf16_wind13 stores one 1-byte base exponent `min_exp` per row and packs each
  *   weight losslessly into 13 bits:
  *       desc13 = (sign << 12) | ((exp - min_exp) << 7) | mantissa
- *   giving 13.0 bits/weight + 1 byte/row (~18.7% lossless size reduction vs raw BF16),
+ *   using 1 + ceil(13*K/8) bytes for K weights (937 bytes for K=576),
  *   bit-exact reconstruction, O(1) random-access row offsets without decompressing
  *   preceding rows. Packing uses integer shifts and bit operations.
  *
  * Explicit Scope & Safety Guard:
- *   If any row contains exponents spanning > 31 values (e.g., unnormalized synthetic
+ *   If max_exp - min_exp > 31 (e.g., unnormalized synthetic
  *   data mixing 0.0 with 1e38 in the same row), bf16_wind13_measure_row() reports
  *   span > 31 and bf16_wind13_pack_row() returns BF16_WIND13_ERR_SPAN_OVERFLOW
  *   without truncating or corrupting weights.
@@ -44,8 +45,8 @@ typedef enum {
 typedef struct {
     uint8_t min_exp;
     uint8_t max_exp;
-    uint8_t span;       /* max_exp - min_exp; lossless 13-bit packing holds iff span <= 31 */
-    uint8_t applicable; /* 1 iff span <= 31, else 0                                        */
+    uint8_t span;       /* max_exp - min_exp for a measured row */
+    uint8_t applicable; /* 1 for an empty row or a supplied row with span <= 31 */
 } bf16_wind13_row_meta_t;
 
 /* 1 + ceil(13*K/8), or zero if that size does not fit size_t.
@@ -64,7 +65,7 @@ static inline bf16_wind13_row_meta_t bf16_wind13_measure_row(const uint16_t *w, 
         meta.min_exp = 0u;
         meta.max_exp = 0u;
         meta.span = 0u;
-        meta.applicable = 1u;
+        meta.applicable = (K == 0u); /* A missing nonempty row has no measured span. */
         return meta;
     }
     uint8_t lo = 255u;
@@ -166,8 +167,9 @@ static inline bf16_wind13_status_t bf16_wind13_unpack_row(
 }
 
 /*
- * Compact 1 KiB (64-bucket = 32 relative exponents x 2 sign faces x 2 CSA words)
- * exact carry-save accumulator directly over packed 13-bit descriptors.
+ * Accumulate directly from packed descriptors. There are 64 buckets:
+ * 32 exponent offsets for each of two signs. Each bucket holds two uint64_t
+ * words (sum and carry), so the bucket array occupies 1,024 bytes.
  *
  * Compared to a naive 256-exponent bucket plane (8,192 B), this shrinks the
  * active carry-save plane 8x down to 1,024 B (16 cache lines of 64 B, or 8 of 128 B as on
@@ -177,6 +179,14 @@ static inline bf16_wind13_status_t bf16_wind13_unpack_row(
  * That check found (2026-12-02) that exponent field 0 was read with an implicit leading
  * one, so an exact zero added 128 * q and a subnormal (128 + m) * q; both are now read
  * as exact_dot_f40.h reads them.
+ *
+ * Bucket sums use unsigned 64-bit arithmetic; an ordinary integer total is
+ * exact when it fits in 64 bits. The packed row and lookup table are separate
+ * from the bucket array. Bucket offset j represents exponent field in_bytes[0] + j.
+ * To combine rows at a common activation scale, align occupied buckets by
+ * that field and sign. Equal offsets alone can denote different powers of two.
+ * Packing preserves nonfinite bit patterns as well;
+ * the bucket arithmetic models finite weights.
  *
  * Inputs:
  *   in_bytes   : packed row from bf16_wind13_pack_row()

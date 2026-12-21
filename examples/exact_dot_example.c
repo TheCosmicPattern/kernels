@@ -1,6 +1,6 @@
 /*
- * exact_dot_example.c -- the smallest program that uses exact_dot_f40.h, and
- * the run behind every line of docs/exact_dot_f40.md.
+ * exact_dot_example.c -- cancellation, rounding and the checked-call examples
+ * in docs/exact_dot_f40.md.
  *
  *   cc -std=c99 -O2 -Wall -Wextra -Werror -Iinclude -o exact_dot_example \
  *      examples/exact_dot_example.c && ./exact_dot_example
@@ -91,6 +91,29 @@ int main(void) {
     all &= line(exact_ok && float_differs,
                 "three terms, six orders: exact is 2^-41 in all six; float32 is not");
 
+    /* The large terms cancel across stages. Compare with the surviving term
+       itself, including its sign, across the normal/subnormal BF16 boundary. */
+    int survived = 0;
+    for (int e = -133; e <= -121; ++e) {
+        uint16_t magnitude = (uint16_t)(e < -126 ? 1u << (e + 133) : (unsigned)(e + 127) << 7);
+        for (unsigned sign = 0; sign < 2; ++sign) {
+            const uint16_t weight[] = {0x3f80u, (uint16_t)(magnitude | (sign << 15)), 0xd380u};
+            const uint32_t input[] = {0x3f800000u, 0x3f800000u, 0x2b800000u};
+            exact_f40_t expected = pow2(e, (int)sign);
+            for (int i = 0; i < 6; ++i) {
+                uint16_t wp[3];
+                exact_f40_t xp[3], result = {0u, 0u};
+                for (int j = 0; j < 3; ++j) {
+                    wp[j] = weight[order[i][j]];
+                    xp[j] = exact_f40_from_f32_bits(input[order[i][j]]);
+                }
+                exact_dot_status_t status = exact_dot_bf16_f40_checked(wp, xp, 3, &scratch, &result, NULL);
+                survived += status == EXACT_DOT_OK && result.m == expected.m && result.xw == expected.xw;
+            }
+        }
+    }
+    all &= line(survived == 156, "156 signed cancellation cases retain their exact surviving term");
+
     /* ---- Part 1b: every evaluation tree and its rounding residual ------ */
     /* A sequential order fixes only which term comes first. Three terms can
      * also be added as a + (b + c): 6 orders x 2 bracketings = 12 ordered
@@ -127,8 +150,26 @@ int main(void) {
                 "three terms, 12 trees: rounded value + residual is exact; float32 drops 2^-41 in 8");
 
     /* ---- Part 2: the edges, executed ------------------------------------ */
-    exact_f40_t out = pow2(7, 0);            /* a marker: must survive every refusal */
+    const exact_f40_t marker = pow2(7, 1);   /* distinguish refusal from a computed zero */
+    exact_f40_t out = marker;
     size_t stages = 0;
+
+    /* Zero products contribute neither exponent range nor carry bits. */
+    W[0] = 0x3F80u; X[0] = pow2(0, 0);
+    W[1] = 0x8000u; X[1] = pow2(100, 0);
+    exact_f40_t one = X[0];
+    all &= line(exact_dot_bf16_f40_checked(W, X, 2, &scratch, &out, &stages) == EXACT_DOT_OK
+                && out.m == one.m && out.xw == one.xw && stages == 1,
+                "a signed-zero weight times 2^100 leaves the unit row at one stage");
+    W[1] = 0x3F80u; X[1] = pow2(-68, 0);
+    W[2] = 0x7F7Fu; /* largest finite weight, paired with a zero input */
+    size_t short_stages = 0;
+    exact_f40_t short_row = exact_dot_bf16_f40(W, X, 2, &scratch, &short_stages);
+    all &= line(exact_dot_bf16_f40_checked(W, X, EXACT_DOT_MAX_K, &scratch, &out, &stages) == EXACT_DOT_OK
+                && short_stages == 2 && stages == short_stages && out.m == short_row.m
+                && out.xw == short_row.xw && out.m == one.m && out.xw == one.xw,
+                "1 + 2^-68 rounds to one in two stages at both 2 and 1536 columns");
+    out = marker;
 
     /* A row one column longer than the limit, whose only non-zero term is the last. */
     memset(W, 0, sizeof W);
@@ -138,27 +179,35 @@ int main(void) {
     all &= line(unchecked.m == 0u,
                 "1537-column row, unchecked call: the last column is dropped and the sum 1.0 comes back as 0");
     all &= line(exact_dot_bf16_f40_checked(W, X, EXACT_DOT_MAX_K + 1u, &scratch, &out, NULL)
-                    == EXACT_DOT_ERR_ROW_TOO_LONG && out.m == (1ULL << 39) && (out.xw & 0xFFFFu) == EXACT_F40_BIAS + 7u,
+                    == EXACT_DOT_ERR_ROW_TOO_LONG && out.m == marker.m && out.xw == marker.xw,
                 "1537-column row, checked call: refused as too long, output untouched");
 
     /* A bfloat16 NaN among the weights. */
     W[0] = 0x7FC0u;
-    all &= line(exact_dot_bf16_f40_checked(W, X, 1u, &scratch, &out, NULL) == EXACT_DOT_ERR_NONFINITE,
+    all &= line(exact_dot_bf16_f40_checked(W, X, 1u, &scratch, &out, NULL) == EXACT_DOT_ERR_NONFINITE
+                    && out.m == marker.m && out.xw == marker.xw,
                 "bfloat16 NaN weight, checked call: refused as non-finite");
     W[0] = 0x7F80u;
-    all &= line(exact_dot_bf16_f40_checked(W, X, 1u, &scratch, &out, NULL) == EXACT_DOT_ERR_NONFINITE,
-                "bfloat16 infinity weight, checked call: refused as non-finite");
+    X[0].m = 0u;
+    all &= line(exact_dot_bf16_f40_checked(W, X, 1u, &scratch, &out, NULL) == EXACT_DOT_ERR_NONFINITE
+                    && out.m == marker.m && out.xw == marker.xw,
+                "bfloat16 infinity weight with a zero input: refused as non-finite");
+
+    /* The same storage still contains infinity at W[0]. No column
+       participates in the empty row, so its exact sum is zero. */
+    all &= line(exact_dot_bf16_f40_checked(W, X, 0u, &scratch, &out, NULL) == EXACT_DOT_OK
+                    && out.m == 0u && out.xw == 0u,
+                "zero columns with valid arrays: success, output replaced with zero");
 
     /* float32 inputs are screened by the caller, with the helper. */
     all &= line(!exact_f32_bits_is_finite(0x7F800000u) && !exact_f32_bits_is_finite(0x7FC00000u)
                     && exact_f32_bits_is_finite(f32_bits(1.0f)) && exact_f32_bits_is_finite(0x00000001u),
                 "float32 infinity and NaN bits are reported non-finite; 1.0 and the smallest subnormal are finite");
 
-    /* Nine clusters of exponent. 1 + 2^-40 is an exact rounding tie; six
-     * cancelling pairs follow, each needing a stage of its own; a last
-     * +2^-400 breaks the tie upward. The true result is 1 + 2^-39. With the
-     * old limit of eight stages the last term was never read and the tie
-     * rounded down. */
+    /* Six pairs cancel exactly. The final +2^-400 moves the sum above the
+     * midpoint 1 + 2^-40. The old eight-stage loop missed that term.
+     * The current wide path rounds up to 1 + 2^-39 without splitting
+     * the inputs into stages. */
     size_t k = 0;
     X[k] = pow2(0, 0);   W[k++] = 0x3F80u;
     X[k] = pow2(-40, 0); W[k++] = 0x3F80u;
@@ -171,8 +220,8 @@ int main(void) {
     printf("nine exponent clusters: status %d, significand 0x%llx, stages %zu\n",
            (int)st, (unsigned long long)out.m, stages);
     all &= line(st == EXACT_DOT_OK && out.m == (1ULL << 39) + 1u
-                    && (out.xw & 0xFFFFu) == EXACT_F40_BIAS && stages == 9u,
-                "nine exponent clusters with a rounding tie: rounds up to 1 + 2^-39, in nine stages");
+                    && (out.xw & 0xFFFFu) == EXACT_F40_BIAS && stages == 0u,
+                "nine exponent clusters: the last term breaks the tie in the wide sum");
 
     printf("%s\n", all ? "PASS  every line above holds."
                        : "FAIL  a line above is BROKEN.");
