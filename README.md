@@ -1,50 +1,57 @@
 # Kernels — Zero-Dependency C99 Arithmetic, Lossless BF16 Storage & Certified Screening
 
-**Four float32 terms sum to `0`, `1`, or `2` depending on evaluation order — their exact sum is `2`.** These eight single-header C99 libraries (`0` external dependencies, `0` heap allocations) preserve the exact unrounded products, carries, and check bits that standard floating-point and storage layouts discard — delivering certified exact-argmax pruning and bit-exact lossless BF16 weight packing verified directly on real **`SmolLM2-135M-Instruct`** weights (`134,479,872` parameters).
+> **Location:** [`TheCosmicPattern`](https://github.com/TheCosmicPattern/TheCosmicPattern) › Scale I (Bit & Register) › **`kernels`** · **Resolution:** Single-Header C99 Code & Benchmarks · **Mode:** Build & Audit · **Peers:** [`Rubicon`](https://github.com/TheCosmicPattern/Rubicon) (Hamming chart) · [`exact-residuals`](https://github.com/TheCosmicPattern/exact-residuals) (Python audits) · [`dossiers`](https://github.com/TheCosmicPattern/dossiers) (`BM-01`/`BM-02`) · [`relational-distinction`](https://github.com/TheCosmicPattern/relational-distinction) (formal Laws 1–4)
 
-## Headline Findings
+**Four float32 terms sum to `0`, `1`, or `2` depending on evaluation order — their exact sum is `2`.** Inside [`TheCosmicPattern`](https://github.com/TheCosmicPattern/TheCosmicPattern)'s 16-repository loop, `kernels` compiles the shared thesis directly into silicon: eight standalone C99 headers (`0` external dependencies, `0` heap allocations) retain the unrounded products, exponent windows, and parity bits that standard floating-point and weight layouts drop — delivering certified exact-argmax pruning and bit-exact lossless BF16 packing verified on real **`SmolLM2-135M-Instruct`** weights (`134,479,872` parameters).
 
-Every metric below is reproduced directly by the headers and measurement tools in this repository (click any header for exact bounds, APIs, and limitations):
+---
 
-| Capability | Bottom-Line Result | Scope & Verification | Header |
-|---|---|---|---|
-| **Certified Exact-Argmax Screening** | Skips **47.29% of weight–input products** on real `SmolLM2-135M-Instruct` (`49,152 × 576` output head, `256` hidden states; counts products, not wall-clock speed) while preserving **14/40** synthetic winners that float32 rounding loses. | Real checkpoint + exact C99 test suite | [`argmax_prescreen.h`](docs/argmax_prescreen.md) |
-| **Bit-Exact Lossless BF16 Packing** | Packs all **134,479,872 `SmolLM2-135M` BF16 weights** (`204,672` rows) losslessly to **13.0122 bits/weight** (`937`-byte fixed stride per `576`-weight row, **$O(1)$ random row access**, `504–991 MB/s` pack+unpack on M3 single core, `0` bit errors). | Real checkpoint · bit-exact roundtrip | [`bf16_wind13.h`](docs/bf16_wind13.md) |
-| **Order-Invariant Exact Dot & Merge** | **0 error across all 24 column orders** (where float32 gives `0`, `1`, or `2`), retains `2⁻⁴¹` and `2⁻¹³³` subnormals, and preserves **`2⁻²⁸²`** after cancellation across all `6` merge orders of an `8,192`-column row. | Standalone C99 · single final rounding | [`exact_dot_f40.h`](docs/exact_dot_f40.md) · [`tier_gemv.h`](docs/tier_gemv.md) |
-| **Zero-Byte-Overhead Balanced ECC** | Opt-in in-place BF16 SECDED cuts triple-bit miscorrections from **31,136 to 20,384** at **0 extra bytes** (repurposing the two lowest mantissa bits to repair all `224` single-bit and flag all `24,976` double-bit faults in the protected block). | Exhaustive C99 fault injection | [`bf16_secded_inplace.h`](docs/bf16_secded_inplace.md) |
-| **Zero-Copy `.safetensors` & Framing** | Indexes all **272 tensors** tiling `269,030,016` bytes with overflow-checked parsing, pairs bijective local byte-stream framing with single-bit span bracketing, and documents **what failed** (mantissa Hamming snapping sent perplexity `188.54 → 2,254.94`). | Real checkpoints + honest postmortem | [`safetensors_locate.h`](docs/safetensors_locate.md) · [`POSTMORTEM.md`](docs/POSTMORTEM.md) |
+## Headline Findings & All Eight Headers
 
-Each header compiles independently. Choose one through [the guide](docs/README.md), or build and run all eight headers locally without downloading a model:
+Each single-header library appears once below with its verified result, exact contract, and explicit refusal boundary:
+
+| Header | Headline Verified Finding | Exact Contract & Refusal Boundary |
+|---|---|---|
+| [`argmax_prescreen.h`](docs/argmax_prescreen.md) | Skips **47.29% of weight–input products** on real `SmolLM2-135M-Instruct` (`49,152 × 576` output head, `256` hidden states) while preserving **14/40** synthetic winners that float32 rounding loses. | Bounds candidates before settling the winner with exact arithmetic; `47.29%` counts products, not end-to-end wall-clock latency. |
+| [`bf16_wind13.h`](docs/bf16_wind13.md) | Packs all **134,479,872 `SmolLM2-135M` BF16 weights** (`204,672` rows) bit-exactly to **13.0122 bits/weight** (`937`-byte fixed stride per `576`-weight row, **$O(1)$ random row access**, `504–991 MB/s` pack+unpack on M3 single core, `0` errors). | `1 + ceil(13K/8)` bytes per applicable row; explicitly refuses exponent spans above `31` and unrepresentable sizes. |
+| [`exact_dot_f40.h`](docs/exact_dot_f40.md) | **0 error across all 24 column orders** on the cancellation witness (where float32 returns `0`, `1`, or `2`) and retains both `2⁻⁴¹` and the `2⁻¹³³` BF16 subnormal. | BF16 × F40 exact accumulation with a single final rounding; checked entrypoints refuse overlong rows and nonfinite weights. |
+| [`tier_gemv.h`](docs/tier_gemv.md) | Retains **`2⁻²⁸²`** after catastrophic cancellation across **all 6 merge orders** of an `8,192`-column row and certifies early matrix-vector winners. | Keeps accumulated sum and element count strictly separate; refuses overflowing counts and nonfinite inputs. |
+| [`bf16_secded_inplace.h`](docs/bf16_secded_inplace.md) | Balanced in-place BF16 SECDED cuts triple-bit miscorrections from **31,136 to 20,384** at **0 extra bytes** while repairing all `224` single-bit and flagging all `24,976` double-bit faults in the protected block. | Opt-in encoding repurposing the two lowest mantissa bits of partner weights; restores the *encoded* word when checks are intact. |
+| [`mersenne_tess.h`](docs/mersenne_tess.md) | Single-level span comparison brackets **every single-bit change** on equal-length byte inputs while retaining the trailing suffix explicitly. | Width-7 stacks missed `14/100` flips; a wider upper fingerprint caught `100/100` in that sample (accidental-damage bracket, not a general multi-error or cryptographic guarantee). |
+| [`epoch_stream.h`](docs/epoch_stream.md) | Bijective byte-for-byte stream framing: each frame and its original predecessor recover the exact source byte locally without a two-byte checkpoint. | Zero expansion (`1.000×`) and local decoding; adds no redundancy for detecting channel corruption. |
+| [`safetensors_locate.h`](docs/safetensors_locate.md) | Indexes all **272 tensors** tiling `269,030,016` bytes on `SmolLM2-135M` with overflow-checked header parsing and zero heap allocation. | Distinguishes tensor names from metadata string values, refuses rank above `8`, and states explicit limits for unknown dtypes and JSON escapes. |
+
+---
+
+## Build & Verify Locally (No Model Download Required)
+
+Each header compiles independently via standard integer types (`<stdint.h>`). Choose one through [the header guide](docs/README.md), or run all verification suites locally:
 
 ```sh
-make verify        # CLI checks for five headers
-make standalone    # compile each computation header in isolation
+make verify        # CLI checks for five headers (prints notice when using generated weights)
+make standalone    # compile each computation header in complete isolation
 make examples      # exercise all eight headers
-make check-tools   # build and challenge the actual file-loading tools
+make check-tools   # build and challenge the file-loading measurement tools
 ```
 
-The headers use standard integer types and allocate no memory. The CLI and measurement tools use POSIX file access; `check-tools` also needs standard-library Python. Only `tools/hidden_states.py` needs NumPy. Model weights are obtained separately under their own licences.
+The CLI and measurement tools use POSIX file access; `check-tools` also uses standard-library Python. Only `tools/hidden_states.py` requires NumPy. Model weights are obtained separately under their own licences.
 
-## What can otherwise disappear?
+---
 
-Permuting complete products preserves their exact sum. Exchanging byte runs can change a stream fingerprint. A zero product occupies a count even when it adds nothing. A preceding frame can retain a reset that disappears when an interval is deleted.
+## Why Keeping the Remainder Works in Silicon
 
-The examples make these differences consequential. They include nine exact winning sets hidden behind four scores printed as 1, a zero-byte run that changes later comparison, and a source byte recovered from its frame and original predecessor. The [arguments and implementations](docs/README.md) state which information each use requires.
+Every header solves a concrete failure where discarding a small structural remainder flips the result downstream — the exact hardware instance of the residual laws formalized in [`relational-distinction`](https://github.com/TheCosmicPattern/relational-distinction) and [`axioms`](https://github.com/TheCosmicPattern/axioms):
 
-## What each header does
+- **Exact ties vs. rounded scores (`exact_dot_f40`, `argmax_prescreen`):** Permuting complete products preserves their exact sum. The shipped examples expose **nine distinct exact winning sets hidden behind four scores that all print as `1`** in float32 — the register-level twin of the truncation traps in [`exact-residuals`](https://github.com/TheCosmicPattern/exact-residuals).
+- **Zero value vs. absent count (`tier_gemv`):** A zero product adds nothing to the sum yet still occupies an element count; keeping sum and count separate prevents silent scale drift during parallel tile merges.
+- **Framing & boundary memory (`epoch_stream`, `mersenne_tess`):** Exchanging byte runs changes a span fingerprint, a zero-byte run alters downstream comparison, and a preceding frame retains a reset that vanishes if an interval is deleted without tracking its predecessor.
+- **Weighted mantissa bits vs. flat Hamming distance (`bf16_secded_inplace`):** A flip in mantissa bit `6` shifts magnitude by `64/128` of a power of two whereas bit `0` shifts `1/128` — identical Hamming distance `1`, opposite numerical impact (proven structurally in [`Rubicon`](https://github.com/TheCosmicPattern/Rubicon) `C3` and empirically below).
 
-| Header | Use | Evidence and boundary |
-|---|---|---|
-| [bf16_wind13](docs/bf16_wind13.md) | Lossless BF16 rows at fixed offsets | `1 + ceil(13K/8)` bytes per applicable row. On all 204,672 SmolLM2-135M-Instruct rows, 13.0122 bits/weight and zero reconstruction errors. Refuses exponent spans above 31 and unrepresentable sizes. |
-| [exact_dot_f40](docs/exact_dot_f40.md) | BF16 × F40 accumulation with one final rounding | All 24 column orders agree on the cancellation example. Retains `2^-41` and the `2^-133` BF16 subnormal. Checked calls refuse overlong rows and nonfinite weights; hand-built F40 and conversion limits are stated on its page. |
-| [argmax_prescreen](docs/argmax_prescreen.md) | Bound candidates before settling the winner exactly | Skipped 47.29% of products on 256 SmolLM2 hidden states. A float comparison loses 14 of 40 synthetic winners; the unrounded comparison retains them. |
-| [tier_gemv](docs/tier_gemv.md) | Merge exact dots and certify an early matrix-vector winner | All six merge orders retain `2^-282` after cancellation in an 8,192-column row. Sum and count remain separate; overflowing counts and nonfinite inputs are refused. |
-| [bf16_secded_inplace](docs/bf16_secded_inplace.md) | Protect upper weight bits without extra bytes | Replaces the two lowest mantissa bits. Both formats repair 224 singles and flag 24,976 doubles in the protected block with intact checks. The balanced format reduces triple miscorrections from 31,136 to 20,384. |
-| [mersenne_tess](docs/mersenne_tess.md) | Compare closed byte spans and the remaining suffix | One level brackets every single-bit change on equal-length inputs. Width-7 stacks missed 14 of 100 flips. A wider upper fingerprint held all 100 in that sample; it is not a general multi-error guarantee. |
-| [epoch_stream](docs/epoch_stream.md) | Byte-for-byte stream framing with local decoding | A frame and its original predecessor recover the source byte. The previous two-byte checkpoint is unnecessary for this use. Framing is bijective and adds no redundancy for detecting damage. |
-| [safetensors_locate](docs/safetensors_locate.md) | Locate a tensor's key, shape, dtype and byte range | Distinguishes names in metadata values, validates supported field sizes without overflow and refuses rank above eight. Unknown dtypes and JSON escaping have explicit limits. |
+Full contracts and proofs live in [the implementation guide](docs/README.md).
 
-## Measure a checkpoint
+---
+
+## Reproducing Checkpoint Measurements
 
 ```sh
 ./bf16wind inspect model.safetensors
@@ -55,30 +62,27 @@ make tools
 ./measure_tier_gemv model.safetensors hidden.f32
 ```
 
-The matrix tools select `lm_head.weight`, or tied token embeddings if the head is absent. Input files contain complete rows of little-endian binary32 values. The [hidden-state tool](tools/hidden_states.py) generates such inputs for the supported Llama architecture.
+The matrix tools select `lm_head.weight` (or tied token embeddings if the head is absent) against little-endian binary32 hidden-state rows generated by [`tools/hidden_states.py`](tools/hidden_states.py) for the supported Llama architecture.
 
-The recorded SmolLM2-135M-Instruct measurements used all 211 two-dimensional BF16 tensors, 134,479,872 weights. Their winding took 13.0122 bits/weight, against 12.7084 for zlib and 11.3380 for lzma on the same tensors. Those compressed streams had no row index. A 576-weight packed row has a 937-byte stride. Six loaded-machine runs on 2026-12-02 measured 504–991 MB/s pack-and-unpack; an earlier run recorded 1,156 MB/s.
+- **Lossless row index vs. stream codecs:** Across all `211` 2D BF16 tensors of `SmolLM2-135M-Instruct`, `bf16_wind13` achieves `13.0122` bpw with $O(1)$ random row indexing (`937` bytes/row) compared with `12.7084` bpw (`zlib`) and `11.3380` bpw (`lzma`), neither of which supports indexed row lookup. Six loaded-machine runs on 2026-12-02 measured `504–991 MB/s` pack-and-unpack (`1,156 MB/s` in an earlier unloaded run).
+- **Hardware & multi-checkpoint scope:** Recorded numbers ran single-core on an Apple M3 across separately obtained `SmolLM2-135M-Instruct`, `SmolLM2-1.7B-Instruct`, `Qwen3-0.6B` 4-bit, and `DeepSeek-V2-Lite-Chat` 4-bit where noted on each header's doc page. On `safetensors_locate`, the earlier `~74 ns/tensor` figure measured full enumeration, not named lookup. `make verify` uses generated weights when no default checkpoint is present and refuses explicitly supplied invalid files.
 
-The prescreen measurement used the 49,152 × 576 output matrix and 256 hidden states. Its 47.29% reduction counts products, not end-to-end inference time. The locator measurement found 272 tensors whose ranges tiled all 269,030,016 data bytes. Its old approximately 74 ns/tensor timer measured enumeration, not named lookup.
+---
 
-These historical measurements used an Apple M3, one core, and separately obtained checkpoints including SmolLM2-135M-Instruct, SmolLM2-1.7B-Instruct, Qwen3-0.6B 4-bit and DeepSeek-V2-Lite-Chat 4-bit where their pages specify. `make verify` uses generated weights when the default checkpoint is absent and prints that fact. An explicitly supplied invalid checkpoint is refused.
+## What Broke on the Way Here (Honest Postmortem)
 
-## What broke on the way here
+Snapping seven-bit BF16 mantissas directly to nearby `[7,4,3]` Hamming codewords sent recorded model perplexity from **`188.54` to `2,254.94`** (and to **`16,051.88`** when normalization weights were included). Because one mantissa flip can mean either `1/128` or `64/128`, unweighted Hamming distance supplies no numerical error bound — motivating `bf16_secded_inplace.h` instead of mantissa snapping and feeding directly back into [`Rubicon`](https://github.com/TheCosmicPattern/Rubicon) `C3` and [`exact-residuals`](https://github.com/TheCosmicPattern/exact-residuals).
 
-Snapping seven-bit mantissas to nearby Hamming codewords sent the recorded model perplexity from 188.54 to 2,254.94, and to 16,051.88 when normalization weights were included. One flipped mantissa bit can mean either `1/128` or `64/128` of a power of two. Equal bit distance alone supplies no numerical error bound.
+The full **[`POSTMORTEM.md`](docs/POSTMORTEM.md)** preserves that failure alongside the one-stage bound that pruned nothing, ambiguous unnamed normalization layers, width-7 fingerprint misses, the correction that an ARM64 cast benchmark labelled "Apple Accelerate" actually ran OpenBLAS (real Accelerate was faster), and why folded rotary positions require relative translation across windows as well as orientation (connected to `WAY`-RoPE in [`dossiers`](https://github.com/TheCosmicPattern/dossiers)). The companion row-mmap layout and fused Metal consumer remain proposed in [`docs/RFC_ROW_MMAP.md`](docs/RFC_ROW_MMAP.md).
 
-The [postmortem](docs/POSTMORTEM.md) preserves that experiment, the one-stage bound that pruned nothing, ambiguous unnamed normalization layers, and the stacked fingerprint misses. It also records research results not shipped as standalone kernels. The ARM64 cast measurement originally labelled “Apple Accelerate” used OpenBLAS; the actual Accelerate comparison was faster than that kernel. Folded rotary positions require relative translation across windows as well as orientation. The source and limitations belong beside each result.
+---
 
-The [companion row-layout proposal](docs/RFC_ROW_MMAP.md) builds on the existing lossless codec. Its package and fused Metal consumer remain proposed.
+## Contribute & Workshop Connections
 
-## Contribute
-
-[Open work](OPEN_STATEMENTS.md) identifies questions tied to the actual APIs. [Report a counterexample or measurement](OUTSIDE_REPORTS.md) with input bits, expected result and what ran. The [workflow](.github/workflows/verify.yml) exercises headers and real file consumers on Linux and macOS.
-
-[Errata](ERRATA.md) retains corrections. [CONTRIBUTING](CONTRIBUTING.md) describes review and reproduction. These checks have finite scope; the proofs, input contracts and performance measurements need their own evidence.
-
-The fault codes and fingerprints address accidental corruption. They are not cryptographic authentication; see [SECURITY](SECURITY.md).
+- **Open API work & reporting:** [`OPEN_STATEMENTS.md`](OPEN_STATEMENTS.md) · [`OUTSIDE_REPORTS.md`](OUTSIDE_REPORTS.md) (report counterexamples with input bits, expected output, and command) · [`ERRATA.md`](ERRATA.md) · [`CONTRIBUTING.md`](CONTRIBUTING.md) · [CI workflow](.github/workflows/verify.yml)
+- **Security boundary:** Fault codes and fingerprints address accidental corruption, not cryptographic authentication ([`SECURITY.md`](SECURITY.md)).
+- **Synergy across [`TheCosmicPattern`](https://github.com/TheCosmicPattern):** Pairs with [`dossiers`](https://github.com/TheCosmicPattern/dossiers) (synthetic `BM-01`/`BM-02` benchmarks), [`exact-residuals`](https://github.com/TheCosmicPattern/exact-residuals) (Python `.safetensors` and BF16 cliff audits), [`Rubicon`](https://github.com/TheCosmicPattern/Rubicon) (`[7,4,3]` chart reconciliation & `C3`), and [`relational-distinction`](https://github.com/TheCosmicPattern/relational-distinction) (formal residual algebra).
 
 [Apache-2.0](LICENSE) · [Notice](NOTICE) · [Citation](CITATION.cff) · [AI assistance](AI_USE.md)
 
-[Explore the connected mathematics](https://github.com/TheCosmicPattern/TheCosmicPattern/blob/main/ATLAS.md#where-did-the-missing-contribution-go) · [TheCosmicPattern](https://github.com/TheCosmicPattern/TheCosmicPattern)
+[Explore the connected mathematics](https://github.com/TheCosmicPattern/TheCosmicPattern/blob/main/ATLAS.md#where-did-the-missing-contribution-go) · [Workshop Root (`TheCosmicPattern`)](https://github.com/TheCosmicPattern/TheCosmicPattern)
