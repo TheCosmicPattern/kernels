@@ -58,6 +58,8 @@ class FileTools(unittest.TestCase):
             with self.subTest(tool=tool):
                 self.assertIn("2 x 3", self.run_tool(tool, self.model, self.inputs))
         self.assertIn("2 x 3", self.run_tool("bf16wind", "verify", self.model))
+        self.assertIn("Usage:", self.run_tool("bf16wind", "verify", self.model,
+                                              self.base / "second.safetensors", success=False))
 
     def test_measurement_arguments(self):
         args = (self.model, self.inputs)

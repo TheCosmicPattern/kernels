@@ -634,7 +634,7 @@ static int convert_file(int pack, char **args) {
 int main(int argc, char **argv) {
     const char *cmd = (argc >= 2) ? argv[1] : "verify";
 
-    if (strcmp(cmd, "verify") == 0) {
+    if (strcmp(cmd, "verify") == 0 && argc <= 3) {
         const char *st_path = (argc >= 3)
             ? argv[2]
             : "models/SmolLM2-135M-Instruct/model.safetensors";
