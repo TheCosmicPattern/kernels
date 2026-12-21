@@ -152,6 +152,7 @@ Each row is a line of the run above.
 | **Infinities and NaN** | A float32 one in the input, or a bfloat16 one in the matrix, is refused with `APRE_ERR_NONFINITE`. | Screen non-finite values out first. |
 | **Product count** | The example skips 55% and the model measurement skips 47%. With identical rows, screening and settling the tie can cost more than an exhaustive scan. | Measure on your own matrix and inputs with `tools/measure_argmax.c`. |
 | **Memory** | Prepare with `d + 2V` doubles. Each screen needs `d + 2V` doubles, `d` column indices and `V` candidate indices. | Reuse this storage. The raw input bits above use another `d` words. |
+| **Rounding mode & fast-math** | The prescreen certificate assumes IEEE-754 binary64 round-to-nearest (`FE_TONEAREST`) without `-ffast-math` (enforced via compile-time `#error` in `argmax_prescreen.h`). By contrast, final exact settlement (`tier_gemv_best_row_bits` / `exact_dot_f40.h`) runs in pure integer arithmetic and is immune to floating-point rounding modes and FTZ/DAZ. | Keep `FE_TONEAREST` and strict IEEE-754 compilation when calling `apre_screen`; compare with the [Atlas primordial-cleave compass](https://github.com/TheCosmicPattern/TheCosmicPattern/blob/main/ATLAS.md#navigating-across-charts-chains-and-primordial-cleaves). |
 
 ## Licence
 
