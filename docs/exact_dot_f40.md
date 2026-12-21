@@ -42,6 +42,7 @@ order 210   float32 sum  0.000000e+00   exact  4.547474e-13   stages 2
   ok      1537-column row, checked call: refused as too long, output untouched
   ok      bfloat16 NaN weight, checked call: refused as non-finite
   ok      bfloat16 infinity weight, checked call: refused as non-finite
+  ok      zero columns with valid arrays: success, output replaced with zero
   ok      float32 infinity and NaN bits are reported non-finite; 1.0 and the smallest subnormal are finite
 nine exponent clusters: status 0, significand 0x8000000001, stages 0
   ok      nine exponent clusters: the last term breaks the tie in the wide sum
@@ -102,7 +103,8 @@ These entry points expect valid arrays and normalized F40 inputs. The checked ca
 | | unchecked `exact_dot_bf16_f40()` | checked `exact_dot_bf16_f40_checked()` |
 | :--- | :--- | :--- |
 | **A row longer than 1536 columns** | shortened to 1536 with nothing to say so: a row whose only non-zero term is column 1537 comes back as 0 | returns `EXACT_DOT_ERR_ROW_TOO_LONG` and leaves the output untouched |
-| **A bfloat16 infinity or NaN among the weights** | read as an ordinary number with that exponent | returns `EXACT_DOT_ERR_NONFINITE` |
+| **A bfloat16 infinity or NaN among the weights** | read as an ordinary number with that exponent | returns `EXACT_DOT_ERR_NONFINITE` and preserves the previous result, including its sign |
+| **Zero columns with valid arrays** | sum is zero | returns `EXACT_DOT_OK` and writes zero. Even an infinity in the backing array is outside the row. |
 | **A float32 infinity or NaN among the inputs** | `exact_f40_from_f32_bits()` reads it as an ordinary number | the same; test the bits first with `exact_f32_bits_is_finite()` |
 | **Scratch memory** | the caller supplies 1,667,072 bytes; the header allocates nothing | the same. Keep it static or on the heap, one per thread. |
 

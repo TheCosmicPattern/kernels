@@ -1,6 +1,6 @@
 /*
- * exact_dot_example.c -- the smallest program that uses exact_dot_f40.h, and
- * the run behind every line of docs/exact_dot_f40.md.
+ * exact_dot_example.c -- cancellation, rounding and the checked-call examples
+ * in docs/exact_dot_f40.md.
  *
  *   cc -std=c99 -O2 -Wall -Wextra -Werror -Iinclude -o exact_dot_example \
  *      examples/exact_dot_example.c && ./exact_dot_example
@@ -150,7 +150,8 @@ int main(void) {
                 "three terms, 12 trees: rounded value + residual is exact; float32 drops 2^-41 in 8");
 
     /* ---- Part 2: the edges, executed ------------------------------------ */
-    exact_f40_t out = pow2(7, 0);            /* a marker: must survive every refusal */
+    const exact_f40_t marker = pow2(7, 1);   /* distinguish refusal from a computed zero */
+    exact_f40_t out = marker;
     size_t stages = 0;
 
     /* A row one column longer than the limit, whose only non-zero term is the last. */
@@ -161,16 +162,24 @@ int main(void) {
     all &= line(unchecked.m == 0u,
                 "1537-column row, unchecked call: the last column is dropped and the sum 1.0 comes back as 0");
     all &= line(exact_dot_bf16_f40_checked(W, X, EXACT_DOT_MAX_K + 1u, &scratch, &out, NULL)
-                    == EXACT_DOT_ERR_ROW_TOO_LONG && out.m == (1ULL << 39) && (out.xw & 0xFFFFu) == EXACT_F40_BIAS + 7u,
+                    == EXACT_DOT_ERR_ROW_TOO_LONG && out.m == marker.m && out.xw == marker.xw,
                 "1537-column row, checked call: refused as too long, output untouched");
 
     /* A bfloat16 NaN among the weights. */
     W[0] = 0x7FC0u;
-    all &= line(exact_dot_bf16_f40_checked(W, X, 1u, &scratch, &out, NULL) == EXACT_DOT_ERR_NONFINITE,
+    all &= line(exact_dot_bf16_f40_checked(W, X, 1u, &scratch, &out, NULL) == EXACT_DOT_ERR_NONFINITE
+                    && out.m == marker.m && out.xw == marker.xw,
                 "bfloat16 NaN weight, checked call: refused as non-finite");
     W[0] = 0x7F80u;
-    all &= line(exact_dot_bf16_f40_checked(W, X, 1u, &scratch, &out, NULL) == EXACT_DOT_ERR_NONFINITE,
+    all &= line(exact_dot_bf16_f40_checked(W, X, 1u, &scratch, &out, NULL) == EXACT_DOT_ERR_NONFINITE
+                    && out.m == marker.m && out.xw == marker.xw,
                 "bfloat16 infinity weight, checked call: refused as non-finite");
+
+    /* The same storage still contains infinity at W[0]. No column
+       participates in the empty row, so its exact sum is zero. */
+    all &= line(exact_dot_bf16_f40_checked(W, X, 0u, &scratch, &out, NULL) == EXACT_DOT_OK
+                    && out.m == 0u && out.xw == 0u,
+                "zero columns with valid arrays: success, output replaced with zero");
 
     /* float32 inputs are screened by the caller, with the helper. */
     all &= line(!exact_f32_bits_is_finite(0x7F800000u) && !exact_f32_bits_is_finite(0x7FC00000u)
