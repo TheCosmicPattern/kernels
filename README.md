@@ -1,8 +1,20 @@
-# Kernels — exact sums, weight storage and fault protection
+# Kernels — Zero-Dependency C99 Arithmetic, Lossless BF16 Storage & Certified Screening
 
-**The same four terms sum to 0, 1 or 2 in float32, depending on evaluation order. Their exact sum is 2.** These eight C99 headers preserve the information needed for their particular computation, from unrounded products to the position of a byte or the stored check on a weight block.
+**Four float32 terms sum to `0`, `1`, or `2` depending on evaluation order — their exact sum is `2`.** These eight single-header C99 libraries (`0` external dependencies, `0` heap allocations) preserve the exact unrounded products, carries, and check bits that standard floating-point and storage layouts discard — delivering certified exact-argmax pruning and bit-exact lossless BF16 weight packing verified directly on real **`SmolLM2-135M-Instruct`** weights (`134,479,872` parameters).
 
-Each header compiles independently. Choose one through [the guide](docs/README.md), or run the examples without downloading a model.
+## Headline Findings
+
+Every metric below is reproduced directly by the headers and measurement tools in this repository (click any header for exact bounds, APIs, and limitations):
+
+| Capability | Bottom-Line Result | Scope & Verification | Header |
+|---|---|---|---|
+| **Certified Exact-Argmax Screening** | Skips **47.29% of weight–input products** on real `SmolLM2-135M-Instruct` (`49,152 × 576` output head, `256` hidden states; counts products, not wall-clock speed) while preserving **14/40** synthetic winners that float32 rounding loses. | Real checkpoint + exact C99 test suite | [`argmax_prescreen.h`](docs/argmax_prescreen.md) |
+| **Bit-Exact Lossless BF16 Packing** | Packs all **134,479,872 `SmolLM2-135M` BF16 weights** (`204,672` rows) losslessly to **13.0122 bits/weight** (`937`-byte fixed stride per `576`-weight row, **$O(1)$ random row access**, `504–991 MB/s` pack+unpack on M3 single core, `0` bit errors). | Real checkpoint · bit-exact roundtrip | [`bf16_wind13.h`](docs/bf16_wind13.md) |
+| **Order-Invariant Exact Dot & Merge** | **0 error across all 24 column orders** (where float32 gives `0`, `1`, or `2`), retains `2⁻⁴¹` and `2⁻¹³³` subnormals, and preserves **`2⁻²⁸²`** after cancellation across all `6` merge orders of an `8,192`-column row. | Standalone C99 · single final rounding | [`exact_dot_f40.h`](docs/exact_dot_f40.md) · [`tier_gemv.h`](docs/tier_gemv.md) |
+| **Zero-Byte-Overhead Balanced ECC** | Opt-in in-place BF16 SECDED cuts triple-bit miscorrections from **31,136 to 20,384** at **0 extra bytes** (repurposing the two lowest mantissa bits to repair all `224` single-bit and flag all `24,976` double-bit faults in the protected block). | Exhaustive C99 fault injection | [`bf16_secded_inplace.h`](docs/bf16_secded_inplace.md) |
+| **Zero-Copy `.safetensors` & Framing** | Indexes all **272 tensors** tiling `269,030,016` bytes with overflow-checked parsing, pairs bijective local byte-stream framing with single-bit span bracketing, and documents **what failed** (mantissa Hamming snapping sent perplexity `188.54 → 2,254.94`). | Real checkpoints + honest postmortem | [`safetensors_locate.h`](docs/safetensors_locate.md) · [`POSTMORTEM.md`](docs/POSTMORTEM.md) |
+
+Each header compiles independently. Choose one through [the guide](docs/README.md), or build and run all eight headers locally without downloading a model:
 
 ```sh
 make verify        # CLI checks for five headers
