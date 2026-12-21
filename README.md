@@ -1,12 +1,12 @@
 # Kernels — Zero-Dependency C99 Arithmetic, Lossless BF16 Storage & Certified Screening
 
-> **Location:** [`TheCosmicPattern`](https://github.com/TheCosmicPattern/TheCosmicPattern) › Scale I (Bit & Register) › **`kernels`** · **Resolution:** Single-Header C99 Code & Benchmarks · **Mode:** Build & Audit · **Peers:** [`Rubicon`](https://github.com/TheCosmicPattern/Rubicon) (Hamming chart) · [`exact-residuals`](https://github.com/TheCosmicPattern/exact-residuals) (Python audits) · [`dossiers`](https://github.com/TheCosmicPattern/dossiers) (`BM-01`/`BM-02`) · [`relational-distinction`](https://github.com/TheCosmicPattern/relational-distinction) (formal Laws 1–4)
+> **Navigation:** [`TheCosmicPattern`](https://github.com/TheCosmicPattern/TheCosmicPattern) › [Scene Atlas: Missing contributions](https://github.com/TheCosmicPattern/TheCosmicPattern/blob/main/ATLAS.md#where-did-the-missing-contribution-go) › **`kernels`** · [Header Guide (`docs/README.md`)](docs/README.md) · [Postmortem (`docs/POSTMORTEM.md`)](docs/POSTMORTEM.md) · Peers: [`exact-residuals`](https://github.com/TheCosmicPattern/exact-residuals) · [`dossiers`](https://github.com/TheCosmicPattern/dossiers) · [`Rubicon`](https://github.com/TheCosmicPattern/Rubicon) · [`relational-distinction`](https://github.com/TheCosmicPattern/relational-distinction)
 
-**Four float32 terms sum to `0`, `1`, or `2` depending on evaluation order — their exact sum is `2`.** Inside [`TheCosmicPattern`](https://github.com/TheCosmicPattern/TheCosmicPattern)'s 16-repository loop, `kernels` compiles the shared thesis directly into silicon: eight standalone C99 headers (`0` external dependencies, `0` heap allocations) retain the unrounded products, exponent windows, and parity bits that standard floating-point and weight layouts drop — delivering certified exact-argmax pruning and bit-exact lossless BF16 packing verified on real **`SmolLM2-135M-Instruct`** weights (`134,479,872` parameters).
+**The same four float32 terms sum to `0`, `1`, or `2` depending on evaluation order — their exact sum is `2`.** These eight standalone C99 headers (`0` external dependencies, `0` heap allocations) preserve the exact information each computation needs — unrounded products, exponent windows, separate sum/count tracks, byte positions, and stored block checks — with certified exact-argmax pruning (`47.29%` of products skipped across `256` states) and bit-exact lossless BF16 packing (`13.0122` bpw across `204,672` rows) verified on real **`SmolLM2-135M-Instruct`** weights (`134,479,872` parameters).
 
 ---
 
-## Headline Findings & All Eight Headers
+## Outstanding Findings & All Eight Headers
 
 Each single-header library appears once below with its verified result, exact contract, and explicit refusal boundary:
 
@@ -38,16 +38,16 @@ The CLI and measurement tools use POSIX file access; `check-tools` also uses sta
 
 ---
 
-## Why Keeping the Remainder Works in Silicon
+## What Can Otherwise Disappear?
 
-Every header solves a concrete failure where discarding a small structural remainder flips the result downstream — the exact hardware instance of the residual laws formalized in [`relational-distinction`](https://github.com/TheCosmicPattern/relational-distinction) and [`axioms`](https://github.com/TheCosmicPattern/axioms):
+Each header preserves the specific distinction that flat rounding or careless framing drops:
 
-- **Exact ties vs. rounded scores (`exact_dot_f40`, `argmax_prescreen`):** Permuting complete products preserves their exact sum. The shipped examples expose **nine distinct exact winning sets hidden behind four scores that all print as `1`** in float32 — the register-level twin of the truncation traps in [`exact-residuals`](https://github.com/TheCosmicPattern/exact-residuals).
+- **Exact ties vs. rounded scores (`exact_dot_f40`, `argmax_prescreen`):** Permuting complete products preserves their exact sum. The shipped examples expose **nine distinct exact winning sets hidden behind four scores that all print as `1`** in float32.
 - **Zero value vs. absent count (`tier_gemv`):** A zero product adds nothing to the sum yet still occupies an element count; keeping sum and count separate prevents silent scale drift during parallel tile merges.
-- **Framing & boundary memory (`epoch_stream`, `mersenne_tess`):** Exchanging byte runs changes a span fingerprint, a zero-byte run alters downstream comparison, and a preceding frame retains a reset that vanishes if an interval is deleted without tracking its predecessor.
-- **Weighted mantissa bits vs. flat Hamming distance (`bf16_secded_inplace`):** A flip in mantissa bit `6` shifts magnitude by `64/128` of a power of two whereas bit `0` shifts `1/128` — identical Hamming distance `1`, opposite numerical impact (proven structurally in [`Rubicon`](https://github.com/TheCosmicPattern/Rubicon) `C3` and empirically below).
+- **Framing & boundary memory (`epoch_stream`, `mersenne_tess`):** Exchanging byte runs changes a span fingerprint, a zero-byte run alters later comparison, and a preceding frame retains a reset that disappears when an interval is deleted.
+- **Weighted mantissa bits vs. flat bit distance (`bf16_secded_inplace`):** A flip in mantissa bit `6` shifts magnitude by `64/128` of a power of two whereas bit `0` shifts `1/128` — identical Hamming distance `1`, opposite numerical impact.
 
-Full contracts and proofs live in [the implementation guide](docs/README.md).
+The [arguments and implementations](docs/README.md) state which information each use requires.
 
 ---
 
@@ -71,17 +71,17 @@ The matrix tools select `lm_head.weight` (or tied token embeddings if the head i
 
 ## What Broke on the Way Here (Honest Postmortem)
 
-Snapping seven-bit BF16 mantissas directly to nearby `[7,4,3]` Hamming codewords sent recorded model perplexity from **`188.54` to `2,254.94`** (and to **`16,051.88`** when normalization weights were included). Because one mantissa flip can mean either `1/128` or `64/128`, unweighted Hamming distance supplies no numerical error bound — motivating `bf16_secded_inplace.h` instead of mantissa snapping and feeding directly back into [`Rubicon`](https://github.com/TheCosmicPattern/Rubicon) `C3` and [`exact-residuals`](https://github.com/TheCosmicPattern/exact-residuals).
+Snapping seven-bit BF16 mantissas directly to nearby `[7,4,3]` Hamming codewords sent recorded model perplexity from **`188.54` to `2,254.94`** (and to **`16,051.88`** when normalization weights were included). Because one flipped mantissa bit can mean either `1/128` or `64/128` of a power of two, equal bit distance alone supplies no numerical error bound — motivating `bf16_secded_inplace.h` instead of mantissa snapping.
 
-The full **[`POSTMORTEM.md`](docs/POSTMORTEM.md)** preserves that failure alongside the one-stage bound that pruned nothing, ambiguous unnamed normalization layers, width-7 fingerprint misses, the correction that an ARM64 cast benchmark labelled "Apple Accelerate" actually ran OpenBLAS (real Accelerate was faster), and why folded rotary positions require relative translation across windows as well as orientation (connected to `WAY`-RoPE in [`dossiers`](https://github.com/TheCosmicPattern/dossiers)). The companion row-mmap layout and fused Metal consumer remain proposed in [`docs/RFC_ROW_MMAP.md`](docs/RFC_ROW_MMAP.md).
+The full **[`POSTMORTEM.md`](docs/POSTMORTEM.md)** preserves that experiment alongside the one-stage bound that pruned nothing, ambiguous unnamed normalization layers, width-7 fingerprint misses, the correction that an ARM64 cast benchmark labelled "Apple Accelerate" actually ran OpenBLAS (real Accelerate was faster), and why folded rotary positions require relative translation across windows as well as orientation (connected to `WAY`-RoPE in [`dossiers`](https://github.com/TheCosmicPattern/dossiers)). The companion row-mmap layout and fused Metal consumer remain proposed in [`docs/RFC_ROW_MMAP.md`](docs/RFC_ROW_MMAP.md).
 
 ---
 
-## Contribute & Workshop Connections
+## Contribute & Peer Repositories
 
 - **Open API work & reporting:** [`OPEN_STATEMENTS.md`](OPEN_STATEMENTS.md) · [`OUTSIDE_REPORTS.md`](OUTSIDE_REPORTS.md) (report counterexamples with input bits, expected output, and command) · [`ERRATA.md`](ERRATA.md) · [`CONTRIBUTING.md`](CONTRIBUTING.md) · [CI workflow](.github/workflows/verify.yml)
 - **Security boundary:** Fault codes and fingerprints address accidental corruption, not cryptographic authentication ([`SECURITY.md`](SECURITY.md)).
-- **Synergy across [`TheCosmicPattern`](https://github.com/TheCosmicPattern):** Pairs with [`dossiers`](https://github.com/TheCosmicPattern/dossiers) (synthetic `BM-01`/`BM-02` benchmarks), [`exact-residuals`](https://github.com/TheCosmicPattern/exact-residuals) (Python `.safetensors` and BF16 cliff audits), [`Rubicon`](https://github.com/TheCosmicPattern/Rubicon) (`[7,4,3]` chart reconciliation & `C3`), and [`relational-distinction`](https://github.com/TheCosmicPattern/relational-distinction) (formal residual algebra).
+- **Peers across [`TheCosmicPattern`](https://github.com/TheCosmicPattern):** Pairs with [`dossiers`](https://github.com/TheCosmicPattern/dossiers) (synthetic `BM-01`/`BM-02` benchmarks), [`exact-residuals`](https://github.com/TheCosmicPattern/exact-residuals) (Python `.safetensors` and BF16 cliff audits), [`Rubicon`](https://github.com/TheCosmicPattern/Rubicon) (`[7,4,3]` chart reconciliation), and [`relational-distinction`](https://github.com/TheCosmicPattern/relational-distinction) (formal arithmetic & continuity proofs).
 
 [Apache-2.0](LICENSE) · [Notice](NOTICE) · [Citation](CITATION.cff) · [AI assistance](AI_USE.md)
 
