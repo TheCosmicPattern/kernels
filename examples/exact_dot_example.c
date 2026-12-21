@@ -154,6 +154,23 @@ int main(void) {
     exact_f40_t out = marker;
     size_t stages = 0;
 
+    /* Zero products contribute neither exponent range nor carry bits. */
+    W[0] = 0x3F80u; X[0] = pow2(0, 0);
+    W[1] = 0x8000u; X[1] = pow2(100, 0);
+    exact_f40_t one = X[0];
+    all &= line(exact_dot_bf16_f40_checked(W, X, 2, &scratch, &out, &stages) == EXACT_DOT_OK
+                && out.m == one.m && out.xw == one.xw && stages == 1,
+                "a signed-zero weight times 2^100 leaves the unit row at one stage");
+    W[1] = 0x3F80u; X[1] = pow2(-68, 0);
+    W[2] = 0x7F7Fu; /* largest finite weight, paired with a zero input */
+    size_t short_stages = 0;
+    exact_f40_t short_row = exact_dot_bf16_f40(W, X, 2, &scratch, &short_stages);
+    all &= line(exact_dot_bf16_f40_checked(W, X, EXACT_DOT_MAX_K, &scratch, &out, &stages) == EXACT_DOT_OK
+                && short_stages == 2 && stages == short_stages && out.m == short_row.m
+                && out.xw == short_row.xw && out.m == one.m && out.xw == one.xw,
+                "1 + 2^-68 rounds to one in two stages at both 2 and 1536 columns");
+    out = marker;
+
     /* A row one column longer than the limit, whose only non-zero term is the last. */
     memset(W, 0, sizeof W);
     for (size_t j = 0; j <= EXACT_DOT_MAX_K; ++j) X[j] = pow2(0, 0);
@@ -171,9 +188,10 @@ int main(void) {
                     && out.m == marker.m && out.xw == marker.xw,
                 "bfloat16 NaN weight, checked call: refused as non-finite");
     W[0] = 0x7F80u;
+    X[0].m = 0u;
     all &= line(exact_dot_bf16_f40_checked(W, X, 1u, &scratch, &out, NULL) == EXACT_DOT_ERR_NONFINITE
                     && out.m == marker.m && out.xw == marker.xw,
-                "bfloat16 infinity weight, checked call: refused as non-finite");
+                "bfloat16 infinity weight with a zero input: refused as non-finite");
 
     /* The same storage still contains infinity at W[0]. No column
        participates in the empty row, so its exact sum is zero. */
@@ -186,11 +204,10 @@ int main(void) {
                     && exact_f32_bits_is_finite(f32_bits(1.0f)) && exact_f32_bits_is_finite(0x00000001u),
                 "float32 infinity and NaN bits are reported non-finite; 1.0 and the smallest subnormal are finite");
 
-    /* Nine clusters of exponent. 1 + 2^-40 is an exact rounding tie; six
-     * cancelling pairs follow, each needing a stage of its own; a last
-     * +2^-400 breaks the tie upward. The true result is 1 + 2^-39. With the
-     * old limit of eight stages the last term was never read and the tie
-     * rounded down. */
+    /* Six pairs cancel exactly. The final +2^-400 moves the sum above the
+     * midpoint 1 + 2^-40. The old eight-stage loop missed that term.
+     * The current wide path rounds up to 1 + 2^-39 without splitting
+     * the inputs into stages. */
     size_t k = 0;
     X[k] = pow2(0, 0);   W[k++] = 0x3F80u;
     X[k] = pow2(-40, 0); W[k++] = 0x3F80u;

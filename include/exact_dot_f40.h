@@ -10,8 +10,8 @@
  *     - 0.0 summation-order drift across all K! column permutations
  *     - Recovers catastrophic cancellation (e.g., x = (1, 1, 2^-41), w = (1, -1, 1)
  *       yields exact 2^-41 instead of 0.0)
- *     - Certified integer early-exit guard skips Stage 2+ whenever no unconsumed
- *       residual can cross any half-ULP round-half-even boundary
+ *     - An integer guard can finish a staged sum early when its residual
+ *       bound certifies the rounded result
  *     - For rows wider than the compact accumulator, retains all significant
  *       product bits through cancellation and the final nearest-even round
  *
@@ -254,7 +254,7 @@ static inline void exact_row_scan_and_accum(
 ) {
     for (size_t j = 0u; j < K; ++j) {
         uint32_t w = (uint32_t)W[j];
-        if ((w & 0x7FFFu) == 0u) continue; /* exact +/-0.0 BF16 */
+        if (!(w & 0x7FFFu) || !q_aligned[j]) continue;
         uint32_t mant7 = w & 0x7Fu;
         uint32_t exp8 = (w >> 7) & 0xFFu;
         uint64_t term = col_lut[(j << 7) | (size_t)mant7];
@@ -399,9 +399,8 @@ static inline void exact_xacc_add(exact_xacc_t *A, uint64_t t_lo, uint64_t t_hi,
     exact_xacc_leftjust(A);
 }
 
-/* Certified zero-float rounding guard: returns 1 iff no remaining residual of max exponent
- * E_next with nz_r nonzero entries (against BF16 weights with max_w_exp) can flip any bit
- * of the final round-half-even F40 result. */
+/* Sufficient test for the remaining products to preserve the rounded sum.
+ * A zero return continues the calculation, including near an exact power of two. */
 static inline int exact_xacc_certified_closed(
     const exact_xacc_t *A,
     uint64_t E_next,
@@ -552,29 +551,29 @@ static inline exact_f40_t exact_dot_bf16_f40(
     uint64_t low = UINT64_MAX, high = 0u;
 
     for (size_t j = 0u; j < K; ++j) {
-        if ((W[j] & 0x7FFFu) != 0u) {
-            uint64_t we = (uint64_t)((W[j] >> 7) & 0xFFu);
-            if (we > max_w_exp) max_w_exp = we;
-            if (we < min_w_exp) min_w_exp = we;
-            if (X[j].m) {
-                uint64_t unit = (X[j].xw & EXACT_F40_EXP_MASK) + (we ? we : 1u);
-                if (unit < low) low = unit;
-                if (unit > high) high = unit;
-            }
+        if (!(W[j] & 0x7FFFu) || !X[j].m) {
+            S->r_buf0[j].m = 0u;
+            S->r_buf0[j].xw = 0u;
+            continue;
         }
         S->r_buf0[j] = X[j];
-        if (X[j].m != 0u) {
-            uint64_t ex = X[j].xw & EXACT_F40_EXP_MASK;
-            if (ex > max_e) max_e = ex;
-            nz++;
-        }
+        uint64_t we = (W[j] >> 7) & 0xFFu;
+        uint64_t ex = X[j].xw & EXACT_F40_EXP_MASK;
+        uint64_t unit = ex + (we ? we : 1u);
+        if (we > max_w_exp) max_w_exp = we;
+        if (we < min_w_exp) min_w_exp = we;
+        if (unit < low) low = unit;
+        if (unit > high) high = unit;
+        if (ex > max_e) max_e = ex;
+        nz++;
     }
     if (low == UINT64_MAX) {
         if (out_stages) *out_stages = 0u;
         exact_f40_t z = { 0u, 0u };
         return z;
     }
-    uint64_t span_bits = high - low + 48u + exact_pos64((uint64_t)(K - 1u));
+    /* Only nonzero products can contribute a carry to either sign total. */
+    uint64_t span_bits = high - low + 48u + exact_pos64((uint64_t)(nz - 1u));
     /* The compact path needs room for every product bit through cancellation.
      * At the low end also allow for the product unit, left justification
      * and input normalization in the unsigned staged exponent frame. */
