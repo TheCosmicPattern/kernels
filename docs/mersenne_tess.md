@@ -2,7 +2,7 @@
 
 One C99 file with `<stddef.h>` and `<stdint.h>` only. It is **not a cryptographic hash** and says so in its first comment: it detects accidental change — bit rot, a truncated download, a bad copy — and anyone who can write to the file can defeat it. This page shows two ways a change can pass it unseen, so you can judge that for yourself.
 
-The [C99 example](../examples/mersenne_tess_example.c) compares files in both orders. One byte `00` closes no span. One byte `01` closes one. Both leave a zero tail. Previously the comparison missed this change with `00` first, although the sieve already stored the decisive difference. The one-level comparison now reports byte zero either way.
+The [C99 example](../examples/mersenne_tess_example.c) compares files in both orders. One byte `00` closes no span, while one byte `01` closes one; both leave a zero tail, and the one-level comparison reports byte zero in either order (`00` vs. `01` and `01` vs. `00`).
 
 ## What it does
 
@@ -80,27 +80,9 @@ For a stacked search use `mtess_ascent_deltas()` and `mtess_sieve_u64()` as in P
 
 ## The edges
 
-**Detection and location.** A bit at position j within a byte followed by t
-bytes reaches position (j+t) modulo the width. The example checks that
-`01 00` and `00 02` both return 2 at every supported width. Combining
-those reports cannot locate even one flip. Changing the rotation to eight
-would change the index to j+8t and require a different composition rule.
-For that separate design, residues modulo 31 and 61 locate one bit among
-1,891 positions. Width 61 is outside this API. Three flips at indices
-0, 31 and 61 imitate a single flip at 92 at both widths in that design.
-Cancellation at each width hides different flips.
+**Detection and location have different costs.** A bit at position $j$ within a byte followed by $t$ bytes reaches position $(j+t) \bmod w$. Starting from two zero bytes, changing the first to `01` or the second to `02` yields the same whole-stream fingerprint `2` at every supported width (`7, 15, 31, 63`): the change is detectable in both cases, while combining whole-stream fingerprints alone leaves the byte location ambiguous. The span comparison resolves location using the recorded span boundaries as well. Changing the per-byte rotation from `1` to `8` would shift the index to $j+8t$ (requiring a different composition rule); under that separate design, residues modulo `31` and `61` locate one bit among `1,891` positions (width `61` is outside this API), while three flips at indices `0, 31, 61` imitate a single flip at `92` at both widths.
 
-For a known single changed byte in a power-of-two buffer, comparing the
-left half against saved subtree records takes 21 decisions at 2 MiB.
-Recomputing each left half still visits 2,097,151 bytes. With no change
-the same descent reaches the final byte, so check the candidate. A ratio
-of decision counts across different indexes measures no elapsed speedup.
-
-The displayed run uses a 256 KiB shard for Part 3. The earlier 2 MiB measurements are separate.
-
-**Detection and location have different costs.** Start with two zero bytes. Changing the first to `01` or the second to `02` gives a whole-stream value of 2 at all four widths. The change is detectable in both cases. The four values alone leave the byte location ambiguous. The span comparison uses the recorded boundaries as well.
-
-The comparison counts above assume both sets of span records already exist. For comparison, a binary search for one known changed byte in 2 MiB needs 21 decisions with exact saved half-range comparisons. Recomputing the left half of the candidate buffer for each decision visits $2^{20}+\cdots+1=2{,}097{,}151$ bytes, even if the reference values are already available. With identical input the same descent reaches the last byte, so the candidate still needs a direct check. These are operation counts for different indexes. The example does not time their construction or lookup.
+The comparison counts above assume both sets of span records already exist. For a single known changed byte in a `2 MiB` power-of-two buffer, binary search with saved half-range subtree records needs `21` decisions, while recomputing each left half visits $2^{20}+\cdots+1 = 2{,}097{,}151$ bytes. With identical inputs the same descent reaches the final byte, so the candidate still requires a direct check. These are operation counts for different indexes; the example uses a `256 KiB` shard in Part 3 (separate from the `2 MiB` measurements below) and does not time construction or lookup.
 
 | | what happens | what that asks of the caller |
 | :--- | :--- | :--- |
