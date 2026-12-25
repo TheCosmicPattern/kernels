@@ -2,6 +2,8 @@
 
 > **Navigation:** [`TheCosmicPattern`](https://github.com/TheCosmicPattern/TheCosmicPattern) › [Scene Atlas: Missing contributions](https://github.com/TheCosmicPattern/TheCosmicPattern/blob/main/ATLAS.md#where-did-the-missing-contribution-go) › **`kernels`** · [Header Guide (`docs/README.md`)](docs/README.md) · [Postmortem (`docs/POSTMORTEM.md`)](docs/POSTMORTEM.md) · Peers: [`exact-residuals`](https://github.com/TheCosmicPattern/exact-residuals) · [`dossiers`](https://github.com/TheCosmicPattern/dossiers) · [`Rubicon`](https://github.com/TheCosmicPattern/Rubicon) · [`relational-distinction`](https://github.com/TheCosmicPattern/relational-distinction)
 
+The practical question is which relations must remain available until a target is determined. Certified screening excludes candidates only when their bounds justify exclusion; exact accumulation defers rounding until the requested result is settled. These are different ways of diminishing admissible alternatives without discarding the evidence needed for the target.
+
 **The same four float32 terms sum to `0`, `1`, or `2` depending on evaluation order — their exact sum is `2`.** These eight standalone C99 headers (`0` external dependencies, `0` heap allocations) preserve the exact information each computation needs — unrounded products, exponent windows, separate sum/count tracks, byte positions, and stored block checks — with certified exact-argmax pruning (`47.29%` of products skipped across `256` states) and bit-exact lossless BF16 packing (`13.0122` bpw across `204,672` rows) verified on real **`SmolLM2-135M-Instruct`** weights (`134,479,872` parameters).
 
 ---
