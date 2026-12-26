@@ -88,6 +88,8 @@ This does not invalidate accumulation in the prescribed stage order.
 The [binary32 merge example](../examples/tier_gemv_example.c) keeps the
 full integer sum and count and checks both signs in both merge orders.
 
+**How much information must a merge retain?** Fix the allowed future tiles and the required output rounding. Two partial sums may share a state only if every common continuation gives the same output. If every partial sum $x$ has a permitted cancelling tile $-x$ also usable after every other sum, and every nonzero attainable difference rounds to a nonzero value, then all distinct partial sums require distinct states. The continuation $-x$ gives zero after $x$ and a nonzero result after $y\ne x$. For $M$ such sums a fixed-length state therefore needs at least $\lceil\log_2 M\rceil$ bits. This lower bound depends on the actual continuation budget and output range. It does not charge a final rounded answer for a future merge that cannot occur. [Substitution in a later operation](https://github.com/TheCosmicPattern/TheCosmicPattern/blob/main/RESEARCH.md#which-identifications-survive-further-relating) gives the general criterion.
+
 A different finite FP32 design could keep the entire integer sum in
 units of 2^−298. Each product has magnitude below 2^256. Even 2^21
 products have scaled sum of magnitude strictly below 2^575, which fits
