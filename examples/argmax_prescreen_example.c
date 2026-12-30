@@ -51,6 +51,50 @@ static size_t exact_argmax(const uint32_t *rows, size_t n) {
     return best;
 }
 
+/* Load the original bit patterns at run time. A constant-folded
+ * conversion can hide the loss of a subnormal at the processor. */
+static int check_tiny_rows(void) {
+    static const volatile uint16_t weights[][6] = {
+        {1, 0, 0, 0, 0x0080, 0},       /* 2^-133 versus 2^-134 */
+        {0x3380, 0, 0, 0, 0x3f80, 0}  /* 2^-150 versus 2^-149 */
+    };
+    static const volatile uint32_t inputs[][3] = {
+        {0x3f800000u, 0x3b800000u, 0}, {0x00800000u, 1, 0}
+    };
+    for (size_t t = 0; t < 2; ++t) {
+        for (unsigned neg = 0; neg < 2; ++neg) {
+            uint16_t w[6];
+            uint32_t bits[3], kept[2];
+            float x[3];
+            double mu[3], norm[2], rn[2], work[3], partial[2], rem[2];
+            size_t order[3], n, exact;
+            apre_table_t table;
+            for (size_t i = 0; i < 6; ++i) w[i] = weights[t][i];
+            for (size_t i = 0; i < 3; ++i) bits[i] = inputs[t][i] ^ (neg << 31);
+            memcpy(x, bits, sizeof bits);
+            if (apre_prepare(&table,w,2,3,mu,norm,rn) != APRE_OK ||
+                apre_screen(&table,x,1,2,work,order,partial,rem,kept,&n,NULL) != APRE_OK ||
+                tier_gemv_best_row_bits(w,2,3,bits,NULL,2,&exact) != TG_OK ||
+                exact != (t ^ neg) || n != 1 || kept[0] != exact) return 0;
+        }
+    }
+    return 1;
+}
+
+static int check_tiny_inputs(void) {
+    int ok = check_tiny_rows();
+#if defined(__aarch64__) && (defined(__GNUC__) || defined(__clang__))
+    /* Exercise the failing hardware conversion in this test process
+     * only. The library itself never changes the caller's settings. */
+    uint64_t saved;
+    __asm__ volatile ("mrs %0, fpcr" : "=r"(saved));
+    __asm__ volatile ("msr fpcr, %0\nisb" :: "r"(saved | (1ULL << 24)) : "memory");
+    ok &= check_tiny_rows();
+    __asm__ volatile ("msr fpcr, %0\nisb" :: "r"(saved) : "memory");
+#endif
+    return ok;
+}
+
 /* Use exact, known winners. Agreement between two scans can hide a shared
  * rounding error. Both rows have score 1 apart from a single signed term. */
 static int check_close_scores(void) {
@@ -212,6 +256,7 @@ int main(void) {
     int all = 1;
     apre_table_t T;
     float x[D];
+    all &= line(check_tiny_inputs(), "smallest BF16 weight and binary32 input decide both signed comparisons");
     all &= line(check_close_scores(), "signed gaps of 2^-80, exact ties and the deciding column 1537");
     all &= line(check_omissions(), "9600 selections and orders: every exact winner survives, including ties");
 

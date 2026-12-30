@@ -34,8 +34,8 @@
  *
  * Limits. Inputs must be finite: a bfloat16 or float32 infinity or NaN is
  * refused. d must be below 2^20 and row indices must fit uint32_t.
- * It uses double-precision arithmetic, unlike
- * the other headers here; it calls nothing from libc or libm.
+ * Use binary32 inputs and round-to-nearest binary64 arithmetic.
+ * The header calls nothing from libc or libm.
  *
  * Dependencies: <stddef.h>, <stdint.h> only.
  * License: Apache-2.0
@@ -43,13 +43,12 @@
 #ifndef ARGMAX_PRESCREEN_H
 #define ARGMAX_PRESCREEN_H
 
-/*
- * Fast-math (-ffast-math / -ffinite-math-only / -fassociative-math) invalidates
- * the IEEE-754 binary64 rounding-bound guarantees proved below. Refuse it at
- * compile time so a silent flag change cannot break the argmax certificate.
- */
-#if defined(__FAST_MATH__)
-#error "argmax_prescreen.h requires strict IEEE-754 rounding; compile without -ffast-math."
+/* The bounds charge individual rounding steps. Reassociation can
+ * change the steps. These flags are detectable, the runtime rounding
+ * mode and every compiler-specific optimization are not. */
+#if defined(__FAST_MATH__) || (defined(__FINITE_MATH_ONLY__) && __FINITE_MATH_ONLY__) || \
+    (defined(__ASSOCIATIVE_MATH__) && __ASSOCIATIVE_MATH__)
+#error "argmax_prescreen.h requires strict IEEE-754 rounding. Disable fast-math and finite-only assumptions."
 #endif
 
 #include <stddef.h>
@@ -81,10 +80,21 @@ typedef struct {
     uint64_t macs_screen, macs_full;
 } apre_stats_t;
 
-static inline double apre_bf16(uint16_t b) {
+/* A hardware float-to-double conversion may turn an input subnormal
+ * into zero before a bound is formed. Even the smallest such value
+ * is normal in binary64. Widen its integer fraction directly. */
+static inline double apre_widen(uint32_t bits) {
+    if ((bits & 0x7f800000u) == 0u) {
+        double value = (double)(bits & 0x007fffffu) * 0x1p-149;
+        return (bits >> 31) ? -value : value;
+    }
     union { uint32_t u; float f; } c;
-    c.u = (uint32_t)b << 16;
+    c.u = bits;
     return (double)c.f;
+}
+
+static inline double apre_bf16(uint16_t b) {
+    return apre_widen((uint32_t)b << 16);
 }
 static inline double apre_abs(double a) { return a < 0.0 ? -a : a; }
 
@@ -197,7 +207,7 @@ static inline apre_status_t apre_screen(const apre_table_t *T, const float *x, s
         union { float f; uint32_t u; } c;
         c.f = x[j];
         if (((c.u >> 23) & 0xFFu) == 0xFFu) return APRE_ERR_NONFINITE;
-        xd[j] = (double)x[j];
+        xd[j] = apre_widen(c.u);
         x2 += xd[j] * xd[j];
     }
     const double xnorm = apre_sqrt_up(x2 * (1.0 + 2.0 * g));

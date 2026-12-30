@@ -17,7 +17,13 @@ With `m` the column mean of `W`, shared structure can make the final norm small.
 
 **When is the winner known?** With one survivor, every other row has already been excluded. With several, compare the unrounded sums in [`tier_gemv.h`](tier_gemv.md). Consider rows (1,0,0) and (1,1,0) against (1,2⁻⁸⁰,0). Row 1 wins. Returning a 40-bit significand for each dot turns both scores into 1. Widening those rounded values to double still selects row 0 under a lowest-index tie rule. Even a comparison against every row missed this error because both scans rounded. The example checks the known winner directly, reverses the order, changes the sign and includes a genuine tie.
 
-**How much rounding is allowed?** A finite BF16 × binary32 product is exact in binary64. For $n$ terms the code budgets absolute summation error using $g=(n+8)u/(1-(n+8)u)$ times the sum of their magnitudes, with $u=2^{-53}$. It bounds this sum by norms, inflates the squared norms and adds a relative $2^{-48}$ margin after six Newton steps for the square root. Use ordinary round-to-nearest arithmetic with subnormals enabled. The preparation step requires fewer than $2^{20}$ columns and row indices representable in `uint32_t`.
+**Can the smallest weight decide which row survives?** Try rows $(2^{-133},0,0)$ and $(0,2^{-126},0)$ with input $(1,2^{-8},0)$. Their scores are $2^{-133}$ and $2^{-134}$. The first weight is the smallest positive BF16 value. Replacing it with zero makes the second row win. An exact comparison of the survivors cannot recover a row already excluded.
+
+Now keep both weights normal. Try $(2^{-24},0,0)$ and $(0,1,0)$ against $(2^{-126},2^{-149},0)$. The smallest positive binary32 input wins for row two, $2^{-149}$ against $2^{-150}$. Negating the input reverses each decision.
+
+**Where do those bits survive?** A subnormal binary32 value is a sign and an integer fraction times $2^{-149}$. Its nonzero magnitude is normal in binary64. The screen reads that fraction directly, including for a BF16 weight whose seven fraction bits occupy the high end of the binary32 fraction. This avoids a hardware conversion that can flush the input to zero. Once the caller has already supplied zero, widening cannot tell what came before.
+
+**How much rounding is allowed?** A finite BF16 × binary32 product is exact in binary64. For $n$ terms the code budgets absolute summation error using $g=(n+8)u/(1-(n+8)u)$ times the sum of their magnitudes, with $u=2^{-53}$. It bounds this sum by norms, inflates the squared norms and adds a relative $2^{-48}$ margin after six Newton steps for the square root. Use round-to-nearest and strict floating-point evaluation. The preparation step requires fewer than $2^{20}$ columns and row indices representable in `uint32_t`.
 
 **Where it comes from.** The same cascade was measured in the author's research code, with float32 bounds and a fixed slack of `1e-5`. That slack is not a certificate: the last part of the run below builds scores near `2e3`, where float32 rounding is ten times the slack, and the research rule drops the winning row in 14 of 40 inputs. This header keeps it in all 40.
 
@@ -80,6 +86,7 @@ cc -std=c99 -O2 -Wall -Wextra -Werror -Iinclude -o argmax_prescreen_example exam
 The example needs no model file. Its output includes
 
 ```text
+  ok      smallest BF16 weight and binary32 input decide both signed comparisons
   ok      signed gaps of 2^-80, exact ties and the deciding column 1537
   ok      9600 selections and orders: every exact winner survives, including ties
   ok      a 4096 x 256 matrix prepared
@@ -152,7 +159,7 @@ Each row is a line of the run above.
 | **Infinities and NaN** | A float32 one in the input, or a bfloat16 one in the matrix, is refused with `APRE_ERR_NONFINITE`. | Screen non-finite values out first. |
 | **Product count** | The example skips 55% and the model measurement skips 47%. With identical rows, screening and settling the tie can cost more than an exhaustive scan. | Measure on your own matrix and inputs with `tools/measure_argmax.c`. |
 | **Memory** | Prepare with `d + 2V` doubles. Each screen needs `d + 2V` doubles, `d` column indices and `V` candidate indices. | Reuse this storage. The raw input bits above use another `d` words. |
-| **Rounding mode & fast-math** | The prescreen certificate assumes IEEE-754 binary64 round-to-nearest (`FE_TONEAREST`) without `-ffast-math` (enforced via compile-time `#error` in `argmax_prescreen.h`). By contrast, final exact settlement (`tier_gemv_best_row_bits` / `exact_dot_f40.h`) runs in pure integer arithmetic and is immune to floating-point rounding modes and FTZ/DAZ. | Keep `FE_TONEAREST` and strict IEEE-754 compilation when calling `apre_screen`; compare with the [Atlas primordial-cleave compass](https://github.com/TheCosmicPattern/TheCosmicPattern/blob/main/ATLAS.md#navigating-across-charts-chains-and-primordial-cleaves). |
+| **Arithmetic environment** | The header rejects fast math, finite-only assumptions and reassociation when the compiler advertises them through the checked macros. It cannot inspect the runtime rounding mode. | Use strict binary64 arithmetic with `FE_TONEAREST`. Keep the original input bits for integer settlement with `tier_gemv_best_row_bits`. See [the workshop comparison](https://github.com/TheCosmicPattern/TheCosmicPattern/blob/main/ATLAS.md#navigating-across-charts-chains-and-primordial-cleaves). |
 
 ## Licence
 
