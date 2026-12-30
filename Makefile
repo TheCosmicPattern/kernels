@@ -28,6 +28,15 @@ standalone: $(PUBLIC_HEADERS)
 	  ( cd $$t && $(CC) $(CFLAGS) -c tu.c -o tu.o ); \
 	  echo "standalone OK  $$n"; rm -rf $$t; \
 	done
+	@set -e; t=$$(mktemp -d); trap 'rm -rf "$$t"' EXIT; \
+	  printf '#include "argmax_prescreen.h"\n' > "$$t/check.c"; \
+	  for flag in -ffast-math -ffinite-math-only; do \
+	    if $(CC) $(CFLAGS) $(INCLUDE) $$flag -c "$$t/check.c" -o "$$t/check.o" 2>"$$t/log"; then \
+	      echo "screen accepted $$flag"; exit 1; \
+	    fi; \
+	    grep -q 'requires strict IEEE-754 rounding' "$$t/log" || { cat "$$t/log"; exit 1; }; \
+	    echo "screen rejected $$flag"; \
+	  done
 
 examples: $(PUBLIC_EXAMPLES)
 	@set -e; for c in examples/*_example.c; do \
