@@ -174,6 +174,44 @@ static int check_selection(const unsigned *labels, size_t n, const unsigned *col
     return 1;
 }
 
+/* Each trial can change the lower ranks. Enumerate its realizable
+ * (local winners, full winners) pairs before joining trials on the latter. */
+static int check_common_winners(void) {
+    const unsigned pair[] = {3, 6, 5, 9};  /* AB, BC, CA, AD */
+    unsigned possible[4][16] = {{0}};
+    for (unsigned code = 0; code < 81; ++code) {
+        unsigned level[3] = {0}, digits = code;
+        for (unsigned i = 0; i < 4; ++i, digits /= 3)
+            level[digits % 3] |= 1u << i;
+        unsigned top = level[2] ? level[2] : (level[1] ? level[1] : level[0]);
+        for (unsigned i = 0; i < 4; ++i) {
+            int j = 2;
+            while (!(level[j] & pair[i])) --j;
+            possible[i][level[j] & pair[i]] |= 1u << top;
+        }
+    }
+    for (unsigned code = 0; code < 81; ++code) {
+        unsigned digits = code, lost = 0, tied[4] = {0}, actual = ~0u;
+        for (unsigned i = 0; i < 4; ++i, digits /= 3) {
+            unsigned a = pair[i] & (0u - pair[i]);
+            unsigned won = digits%3 == 0 ? a : (digits%3 == 1 ? pair[i]^a : pair[i]);
+            lost |= pair[i] ^ won;
+            if (won == pair[i]) tied[i] = won;
+            actual &= possible[i][won];
+        }
+        unsigned predicted = 0;
+        for (unsigned w = 1; w < 16; ++w) {
+            if (w & lost) continue;
+            /* A co-winner that lost elsewhere rules out its partners too. */
+            unsigned i = 0;
+            while (i < 4 && (!(w & tied[i]) || (w & tied[i]) == tied[i])) ++i;
+            if (i == 4) predicted |= 1u << w;
+        }
+        if (predicted != actual) return 0;
+    }
+    return 1;
+}
+
 static int check_omissions(void) {
     static const unsigned cols[6][3] = {
         {0,1,2}, {0,2,1}, {1,0,2}, {1,2,0}, {2,0,1}, {2,1,0}
@@ -259,6 +297,7 @@ int main(void) {
     all &= line(check_tiny_inputs(), "smallest BF16 weight and binary32 input decide both signed comparisons");
     all &= line(check_close_scores(), "signed gaps of 2^-80, exact ties and the deciding column 1537");
     all &= line(check_omissions(), "9600 selections and orders: every exact winner survives, including ties");
+    all &= line(check_common_winners(), "81 pair reports: recover all possible common winning sets");
 
     /* ---- the prescreen against the exact argmax over every row --------------- */
     make_matrix(0.05, 0.02);
