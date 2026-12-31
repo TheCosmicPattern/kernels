@@ -60,6 +60,30 @@ In either model, once compatible, the possible full winner sets are precisely th
 
 With $d$ unbeaten classes there are $2^d-1$ choices. If A wins from AB and C and D tie from BCD, the possibilities are A, CD and ACD. C and D must stay together. The example tests every report on the four pairs above against all three-level score assignments. The square of dot products imposes further restrictions.
 
+## When does a contradiction save a comparison?
+
+Ask ABC, ABD and ACD who wins. The answers are **A, B, C**. Can you trust a fourth report?
+
+Here the full winning set $W$ persists. Lower rankings may change freely. Ask any proper group of at least two rows once. A report names all local winners, except that at most one report anywhere may name a different nonempty subset of its group.
+
+For a group $G$ meeting $W$, the truthful answer is $G\cap W$. Otherwise any answer in the group can be true. Try to make the first two answers true together. Each rules out the other's winner, and together they rule out everyone else. The error has been spent. The possibilities are **B, C, BC**. Asking BC settles it.
+
+Change the reports to **AB, A, A**. Now $W$ is A or AB. Ask AB to recover the tie. If you only need *a* winner, A is already safe. This is the [common-answer test](https://github.com/TheCosmicPattern/axioms/blob/main/axioms/residual_closure.md#when-does-a-common-answer-exist-without-a-common-description). A lowest-index rule needs its own check.
+
+**Four reports suffice.** Choose any triple. Call a member of its report A, the other two participants B and C, and the omitted row D. Even a false first answer can choose A. Ask ABD and ACD. Keep each nonempty $W$ contradicting at most one answer.
+
+Here is the finite check in [the example](../examples/argmax_prescreen_example.c). There are $4\cdot7\cdot7=196$ histories after naming A. For each of the fifteen sets, mark which answers can be truthful. Keep the sets with at least two marks. In 24 histories none survive and in 96 exactly one survives. In the other 76 every survivor has exactly two marks. Try each pair in turn. In every such history some pair leaves at most one survivor for **each** of its three truthful answers. Ask that pair. Across the 172 possible histories, 144 already have a common winner after three reports.
+
+**Why keep A in both later triples?** Try B, B, C on the same three groups. B alone can explain all three. C alone needs one error. Only BC and BCD among the unused groups force different truthful reports, and B can still spend its error there. This fixed opening can leave you stuck.
+
+**Three cannot guarantee even one winner.** Answer the first question with a single member $x$ and pick $y$ outside the group. On the second question name $y$ if present, otherwise any participant. Both singleton hypotheses survive. The $y$ hypothesis still has its error available. On the third question give an answer truthful for $x$. Both survive again.
+
+**What if the questions must be fixed in advance?** Every pair must meet three times. Otherwise two different sole winners can agree everywhere else and split their disagreements between two possible errors. Conversely, two distinct winning sets force different reports wherever a member of one set absent from the other meets a winner from the other. Three meetings suffice. For four rows each pair meets only in its own comparison and two triples. All ten reports are necessary.
+
+**Try more rows.** For five or more, five distinct single omissions suffice in advance. Four proper groups cannot suffice. Pick a label missing from each of the first two groups. Those two labels (or that label and any other if they coincide) meet at most twice.
+
+Four adaptive reports still suffice. First omit one row D. Put a reported winner and all but two of the other participating rows into a block A, leaving singletons B and C. Apply the four-label strategy to unions of whole blocks. Keep the original replies too. If A contains any full winner, each truthful triple names exactly the full winners inside A when restricted to A. Take a majority for **each member** over the three triples. If A loses, discard the whole block. Thus even an error hidden inside an apparently correct block report is covered. These are counts of reports. A large comparison may cost more products than a small one.
+
 ## When only score intervals are available
 
 Suppose every row score may vary independently anywhere in its closed interval $[\ell_i,u_i]$. For any nonempty proposed full winning set $W$, precisely the following values of the common winning score are admitted:
@@ -93,7 +117,7 @@ The example needs no model file. Its output includes
   ok      smallest BF16 weight and binary32 input decide both signed comparisons
   ok      signed gaps of 2^-80, exact ties and the deciding column 1537
   ok      9600 selections and orders: every exact winner survives, including ties
-  ok      81 pair reports: recover all possible common winning sets
+  ok      81 pair reports and 196 triple histories with one possible error
   ok      a 4096 x 256 matrix prepared
 300 inputs: the rows kept and settled exactly give the exact argmax over all 4096 rows 300 times
   rows kept on average: 140.3 after stage 1, 2.13 after stage 2, 1.000 after stage 3 (at most 1), sole survivors need no extra dot; products of a weight and an input: 45.00% of the full product
