@@ -174,20 +174,57 @@ static int check_selection(const unsigned *labels, size_t n, const unsigned *col
     return 1;
 }
 
+/* A bit at position w represents the entire tied set w. A smaller
+ * selection missing w can report any of its own nonempty subsets. */
+static int check_feedback(unsigned possible[16][16]) {
+    unsigned empty = 0, unique = 0, safe = 0, fourth = 0;
+    /* Relabel a member of the first report A, even if that report
+     * is wrong. Ask ABC, ABD, ACD. Iterate every nonempty submask. */
+    for (unsigned x = 1; x < 8; x += 2)
+    for (unsigned y = 11; y; y = (y-1) & 11)
+    for (unsigned z = 13; z; z = (z-1) & 13) {
+        unsigned a = possible[7][x], b = possible[11][y], c = possible[13][z];
+        unsigned live = (a & b) | (b & c) | (a & c);
+        if (!live) { ++empty; continue; }
+        unsigned common = 15;
+        for (unsigned w = 1; w <= 15; ++w)
+            if (live & (1u << w)) common &= w;
+        if (common) ++safe;
+        if (!(live & (live-1))) { ++unique; continue; }
+        /* Never spend the error twice. If even one survivor fits
+         * all three, we cannot assume a truthful fourth answer. */
+        if (a & b & c) return 0;
+        unsigned pair;
+        for (pair = 1; pair < 15; ++pair) {
+            unsigned rest = pair & (pair-1);
+            if (!rest || (rest & (rest-1))) continue;
+            unsigned r = pair;
+            for (; r; r = (r-1) & pair) {
+                unsigned left = live & possible[pair][r];
+                if (left & (left-1)) break;
+            }
+            if (!r) break;
+        }
+        if (pair == 15) return 0;
+        ++fourth;
+    }
+    return empty == 24 && unique == 96 && safe == 144 && fourth == 76;
+}
+
 /* Each trial can change the lower ranks. Enumerate its realizable
  * (local winners, full winners) pairs before joining trials on the latter. */
 static int check_common_winners(void) {
     const unsigned pair[] = {3, 6, 5, 9};  /* AB, BC, CA, AD */
-    unsigned possible[4][16] = {{0}};
+    unsigned possible[16][16] = {{0}};
     for (unsigned code = 0; code < 81; ++code) {
         unsigned level[3] = {0}, digits = code;
         for (unsigned i = 0; i < 4; ++i, digits /= 3)
             level[digits % 3] |= 1u << i;
         unsigned top = level[2] ? level[2] : (level[1] ? level[1] : level[0]);
-        for (unsigned i = 0; i < 4; ++i) {
+        for (unsigned group = 1; group < 15; ++group) {
             int j = 2;
-            while (!(level[j] & pair[i])) --j;
-            possible[i][level[j] & pair[i]] |= 1u << top;
+            while (!(level[j] & group)) --j;
+            possible[group][level[j] & group] |= 1u << top;
         }
     }
     for (unsigned code = 0; code < 81; ++code) {
@@ -197,7 +234,7 @@ static int check_common_winners(void) {
             unsigned won = digits%3 == 0 ? a : (digits%3 == 1 ? pair[i]^a : pair[i]);
             lost |= pair[i] ^ won;
             if (won == pair[i]) tied[i] = won;
-            actual &= possible[i][won];
+            actual &= possible[pair[i]][won];
         }
         unsigned predicted = 0;
         for (unsigned w = 1; w < 16; ++w) {
@@ -209,7 +246,7 @@ static int check_common_winners(void) {
         }
         if (predicted != actual) return 0;
     }
-    return 1;
+    return check_feedback(possible);
 }
 
 static int check_omissions(void) {
@@ -297,7 +334,7 @@ int main(void) {
     all &= line(check_tiny_inputs(), "smallest BF16 weight and binary32 input decide both signed comparisons");
     all &= line(check_close_scores(), "signed gaps of 2^-80, exact ties and the deciding column 1537");
     all &= line(check_omissions(), "9600 selections and orders: every exact winner survives, including ties");
-    all &= line(check_common_winners(), "81 pair reports: recover all possible common winning sets");
+    all &= line(check_common_winners(), "81 pair reports and 196 triple histories with one possible error");
 
     /* ---- the prescreen against the exact argmax over every row --------------- */
     make_matrix(0.05, 0.02);
